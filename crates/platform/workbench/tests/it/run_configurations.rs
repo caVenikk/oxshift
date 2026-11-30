@@ -1137,17 +1137,17 @@ fn mixed_dialog_tab_order_wraps_and_activates_controls(cx: &mut TestAppContext) 
     h.draw();
     assert!(
         !dialog(&mut h)["menu"].is_null(),
-        "focused combo opens its native popup"
+        "focused combo opens its popup"
     );
     let popup =
         h.cx.update(|cx| cx.windows().into_iter().find(|w| *w != main && *w != win))
-            .unwrap();
+            .unwrap_or(win);
     h.cx.simulate_keystrokes(popup, "escape");
     h.draw();
     assert!(
         h.cx.update_window(win, |_, window, _| order[2].is_focused(window))
             .unwrap(),
-        "dismissing the native popup restores the combo focus"
+        "dismissing the popup restores the combo focus"
     );
     h.cx.update_window(win, |_, window, _| window.focus(&order[1]))
         .unwrap();
@@ -1166,4 +1166,132 @@ fn mixed_dialog_tab_order_wraps_and_activates_controls(cx: &mut TestAppContext) 
     h.cx.simulate_keystrokes(win, "space");
     h.draw();
     assert!(dialog(&mut h).is_null());
+}
+
+#[gpui::test]
+fn choice_mouse_selection_changes_the_form(cx: &mut TestAppContext) {
+    choice_selection(cx, false);
+}
+
+#[gpui::test]
+fn inline_choice_mouse_and_keyboard_selection(cx: &mut TestAppContext) {
+    choice_selection(cx, true);
+}
+
+fn choice_selection(cx: &mut TestAppContext, inline: bool) {
+    use run_config::shell::key;
+    let (_dir, root) = project();
+    let mut h = setup(cx, &root);
+    h.loaded();
+    h.invoke("run.configurations.edit", json!(null));
+    h.invoke(
+        "run.configurations.dialog.add",
+        json!({"type": "shell-script"}),
+    );
+    let main = h.window.into();
+    let win =
+        h.cx.update(|cx| ui::dialog_window::modal_of(main, cx))
+            .unwrap();
+    let entity = h.cx.update(|cx| {
+        h.window
+            .read(cx)
+            .unwrap()
+            .run_window()
+            .read(cx)
+            .edit_dialog()
+            .unwrap()
+            .clone()
+    });
+    if inline {
+        entity.update(h.cx, |dialog, _| dialog.use_inline_menus());
+    }
+    let focus = h.cx.update(|cx| {
+        entity
+            .read(cx)
+            .field_focus(key::EXECUTE_SCRIPT_FILE, cx)
+            .unwrap()
+    });
+    let bounds = gpui::VisualTestContext::from_window(win, h.cx)
+        .debug_bounds("run-dialog-choice:execute-script-file")
+        .unwrap();
+    gpui::VisualTestContext::from_window(win, h.cx)
+        .simulate_click(bounds.center(), gpui::Modifiers::none());
+    h.draw();
+    let popup =
+        h.cx.update(|cx| cx.windows().into_iter().find(|w| *w != main && *w != win))
+            .unwrap_or(win);
+    let row = gpui::VisualTestContext::from_window(popup, h.cx)
+        .debug_bounds("menu-item:Script text")
+        .unwrap();
+    gpui::VisualTestContext::from_window(popup, h.cx)
+        .simulate_click(row.center(), gpui::Modifiers::none());
+    h.draw();
+    assert_eq!(
+        field(&mut h, key::EXECUTE_SCRIPT_FILE)["value"],
+        json!("false")
+    );
+    assert!(!field(&mut h, key::SCRIPT_TEXT).is_null());
+    assert!(dialog(&mut h)["menu"].is_null());
+    assert!(
+        h.cx.update_window(win, |_, window, _| focus.is_focused(window))
+            .unwrap()
+    );
+    // A saved value is preselected; navigation previews without committing.
+    h.cx.simulate_keystrokes(win, "down");
+    h.draw();
+    assert_eq!(dialog(&mut h)["menu"]["levels"][0]["selected"], json!(1));
+    let popup =
+        h.cx.update(|cx| cx.windows().into_iter().find(|w| *w != main && *w != win))
+            .unwrap_or(win);
+    h.cx.simulate_keystrokes(popup, "up escape");
+    h.draw();
+    assert_eq!(
+        field(&mut h, key::EXECUTE_SCRIPT_FILE)["value"],
+        json!("false")
+    );
+    assert!(
+        h.cx.update_window(win, |_, window, _| focus.is_focused(window))
+            .unwrap()
+    );
+    h.cx.simulate_keystrokes(win, "enter");
+    h.draw();
+    let popup =
+        h.cx.update(|cx| cx.windows().into_iter().find(|w| *w != main && *w != win))
+            .unwrap_or(win);
+    h.cx.simulate_keystrokes(popup, "up enter");
+    h.draw();
+    assert_eq!(
+        field(&mut h, key::EXECUTE_SCRIPT_FILE)["value"],
+        json!("true")
+    );
+    assert!(dialog(&mut h)["menu"].is_null());
+    assert!(
+        h.cx.update_window(win, |_, window, _| focus.is_focused(window))
+            .unwrap()
+    );
+    if inline {
+        h.cx.simulate_keystrokes(win, "alt-down");
+        h.draw();
+        gpui::VisualTestContext::from_window(win, h.cx).simulate_click(
+            gpui::point(gpui::px(5.0), gpui::px(60.0)),
+            gpui::Modifiers::none(),
+        );
+        h.draw();
+        assert!(dialog(&mut h)["menu"].is_null());
+        assert_eq!(
+            field(&mut h, key::EXECUTE_SCRIPT_FILE)["value"],
+            json!("true")
+        );
+        assert!(
+            h.cx.update_window(win, |_, window, _| focus.is_focused(window))
+                .unwrap()
+        );
+    }
+    // Key-up after committing must not reopen a popup or accept the dialog.
+    gpui::VisualTestContext::from_window(win, h.cx).simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
+    h.draw();
+    assert!(dialog(&mut h)["menu"].is_null());
+    assert!(!dialog(&mut h).is_null());
 }

@@ -114,13 +114,41 @@
 (`select`, `next`, `previous`, `add`, `remove`, `copy`,
 `save-temporary`, `new-folder`, `sort`, `set {"field", "value"}`,
 `toggle-option {"option"}`, `modify-options`, `apply`, `ok`, `cancel`,
-`run`, `expand`, `collapse`, `browse {"field"}`, `remove-tag`),
+`run`, `expand`, `collapse`, `browse {"field"}`, `remove-tag`, `open-choice`),
 `dialog.choose`,
 `run.run`, `run.state` (`configurations`, `widget`, `menu`, `empty` with
 its `lines`, `shortcut` and `link_hovered`,
 `edit_dialog` with its `prompt`), `workbench.state` (`notice`,
 `message`, `dialog`). While the dialog is open, commands sent to the
 main window run in the dialog.
+
+## Choice input and saved targets
+
+1. Open a Python configuration. Click the Run target choice, then `module`.
+   The list closes, `module` is displayed, and the target becomes a Module
+   name text field. Choose `script` again: the Script path browse field returns.
+2. Tab from Name to the target choice. Enter, Down, Alt+Down or Space opens
+   the list with the current value highlighted. Up/Down changes the highlight;
+   Enter commits once and returns focus to the same choice. Its key-up must
+   not reopen the list or save the entire dialog.
+3. Open again, highlight the other value, press Escape. The original value
+   stays, the dialog stays open, and focus returns to the choice. On
+   Windows/Linux, clicking outside the list also dismisses it without changes.
+4. Enter a valid module (for example `demo.main`), save, reopen and run.
+   The launch uses `-m demo.main`. Change back to script and Cancel; reopening
+   and running still uses the saved module.
+5. Repeat with Shell Script's Execute choice (Script file / Script text).
+   Verify that the corresponding target field changes and that Tab traversal
+   still reaches all controls. Open Add New Configuration, Modify options and
+   the Run executor list and choose an available row once.
+6. On a packaged Windows build, repeat with physical mouse and keyboard,
+   including a scrolled form and a display scale above 100%. Lists must stay
+   above the form and inside the dialog. On macOS the popup remains a separate
+   window selectable with Command-Shift-4 then Space.
+
+The module and interpreter display rows currently have no selection handler;
+they are not additional available target choices. Interpreter selection is
+provided by the interpreter widget.
 
 ## Source
 https://www.jetbrains.com/help/pycharm/run-debug-configuration.html;

@@ -153,6 +153,7 @@ class WindowsSmokeFixtures(unittest.TestCase):
     def test_portable_runtime_reads_reports_from_data_not_config(self):
         class Process:
             returncode = 0
+            pid = 12345
 
             def communicate(inner, timeout):
                 return (b'OXSHIFT run help.local-bug-report-state {"status":"partial"}\n'
@@ -180,6 +181,7 @@ class WindowsSmokeFixtures(unittest.TestCase):
             return Process()
 
         with patch.object(smoke, 'desktop_available', return_value=True), \
+             patch.object(smoke, 'inspect_caption_icon', return_value={'status': 'not-run'}), \
              patch.object(smoke.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, create=True), \
              patch.object(smoke.subprocess, 'Popen', side_effect=launch):
             result = smoke.runtime_smoke(self.root, self.exe.name, '2026.1', 'auto')

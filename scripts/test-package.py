@@ -413,6 +413,16 @@ class ReleaseGateTests(unittest.TestCase):
             gate.validate_jobs(jobs)
 
 
+def load_tests(loader, tests, pattern):
+    # Keep icon and PE regressions reachable from the existing packaging CI entry.
+    for filename in ('test-windows-icons.py', 'test-smoke-windows-desktop.py'):
+        spec = importlib.util.spec_from_file_location(filename, Path(__file__).with_name(filename))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        tests.addTests(loader.loadTestsFromModule(module))
+    return tests
+
+
 if __name__ == '__main__':
     with contextlib.redirect_stdout(io.StringIO()):
         unittest.main(verbosity=2)

@@ -1,0 +1,2 @@
+feature,area,priority,original,clone,notes
+Services stripe icon weight,db-gui,should,yes,partial,Database circular play glyph uses matching 1.5px strokes in both theme variants; Windows 100/150 percent acceptance pending

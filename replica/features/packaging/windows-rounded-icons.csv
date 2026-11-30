@@ -1,0 +1,2 @@
+feature,area,priority,original,clone,notes
+Rounded Windows product icons,packaging,must,yes,partial,Transparent antialiased corners in all ICO frames and packaged resource checks; interactive caption and shell acceptance at 100/150 percent pending

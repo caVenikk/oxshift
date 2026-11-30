@@ -12,6 +12,9 @@ import sys
 import tempfile
 import zipfile
 
+from windows_icons import verify_icon
+from windows_caption_icon import inspect_caption_icon
+
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCTS = {
     'oxshift-platform.exe': ('Oxshift', 'oxshift.ico'),
@@ -106,6 +109,7 @@ def verify_executable(executable, approved_icon, description, version):
     for values in versions:
         require(values.get('ProductVersion') == version, 'marketed ProductVersion mismatch')
         require(values.get('FileDescription') == description, 'FileDescription mismatch')
+    silhouette = verify_icon(approved_icon)
     ico = approved_icon.read_bytes()
     reserved, kind, count = struct.unpack_from('<HHH', ico)
     require((reserved, kind) == (0, 1) and count > 0, 'invalid approved ICO')
@@ -127,7 +131,7 @@ def verify_executable(executable, approved_icon, description, version):
             require(start + length <= len(ico) and payload == ico[start:start + length], 'embedded icon data differs from approved ICO')
             dimensions.append([entry[0] or 256, entry[1] or 256])
     return {'status': 'passed', 'description': description, 'version': version,
-            'group_icon_id': 1, 'icon_dimensions': dimensions,
+            'group_icon_id': 1, 'icon_dimensions': dimensions, 'silhouette': silhouette,
             'approved_icon_sha256': hashlib.sha256(ico).hexdigest()}
 
 
@@ -237,6 +241,10 @@ def runtime_smoke(package, executable, version, mode):
                                    env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
         try:
+            caption_icon = inspect_caption_icon(process.pid)
+        except (OSError, ValueError, AttributeError) as error:
+            caption_icon = {'status': 'failed', 'reason': type(error).__name__}
+        try:
             output, _ = process.communicate(timeout=75)
         except subprocess.TimeoutExpired:
             subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True, check=False)
@@ -255,10 +263,12 @@ def runtime_smoke(package, executable, version, mode):
         captures = validate_reports(copied / 'data/bug-reports', version)
         terminal = command_results(log, 'terminal.state')
         validate_terminal(terminal)
-        complete = all(image['status'] == 'saved' for group in captures for image in group)
-        require(mode != 'required' or complete, 'window capture unavailable on required desktop runner')
+        require(caption_icon['status'] != 'failed', 'caption icon inspection failed: ' + json.dumps(caption_icon, sort_keys=True))
+        complete = (all(image['status'] == 'saved' for group in captures for image in group)
+                    and caption_icon['status'] == 'passed')
+        require(mode != 'required' or complete, 'window capture or caption icon unavailable on required desktop runner')
         return {'status': 'passed' if complete else 'partial', 'portable_settings': 'passed',
-                'terminal': 'passed', 'report_captures': captures}
+                'terminal': 'passed', 'report_captures': captures, 'caption_icon': caption_icon}
 
 
 def inspect_package(package, version, mode):

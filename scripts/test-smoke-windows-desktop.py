@@ -153,6 +153,7 @@ class WindowsSmokeFixtures(unittest.TestCase):
     def test_portable_runtime_reads_reports_from_data_not_config(self):
         class Process:
             returncode = 0
+            pid = 12345
 
             def communicate(inner, timeout):
                 return (b'OXSHIFT run help.local-bug-report-state {"status":"partial"}\n'
@@ -179,14 +180,22 @@ class WindowsSmokeFixtures(unittest.TestCase):
                     report.writestr('report.json', json.dumps(metadata))
             return Process()
 
-        with patch.object(smoke, 'desktop_available', return_value=True), \
-             patch.object(smoke.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, create=True), \
-             patch.object(smoke.subprocess, 'Popen', side_effect=launch):
-            result = smoke.runtime_smoke(self.root, self.exe.name, '2026.1', 'auto')
-        self.assertEqual(result['status'], 'partial')
-        self.assertEqual(result['portable_settings'], 'passed')
-        self.assertEqual(result['terminal'], 'passed')
-        self.assertEqual([len(group) for group in result['report_captures']], [1, 2])
+        for icon_status in ('not-run', 'passed', 'failed'):
+            with self.subTest(icon_status=icon_status), \
+                 patch.object(smoke, 'desktop_available', return_value=True), \
+                 patch.object(smoke, 'inspect_caption_icon', return_value={'status': icon_status}), \
+                 patch.object(smoke.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, create=True), \
+                 patch.object(smoke.subprocess, 'Popen', side_effect=launch):
+                if icon_status == 'failed':
+                    with self.assertRaisesRegex(ValueError, 'caption icon inspection failed'):
+                        smoke.runtime_smoke(self.root, self.exe.name, '2026.1', 'auto')
+                    continue
+                result = smoke.runtime_smoke(self.root, self.exe.name, '2026.1', 'auto')
+            self.assertEqual(result['status'], 'partial')
+            self.assertEqual(result['portable_settings'], 'passed')
+            self.assertEqual(result['terminal'], 'passed')
+            self.assertEqual(result['caption_icon']['status'], icon_status)
+            self.assertEqual([len(group) for group in result['report_captures']], [1, 2])
 
     def test_terminal_requires_command_output_not_echoed_input(self):
         for states in ([], [{'tabs': []}], [{'started': True, 'lines': ['echo OXSHIFT_TERMINAL_SMOKE']}],

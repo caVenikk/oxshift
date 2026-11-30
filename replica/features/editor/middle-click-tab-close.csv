@@ -1,0 +1,2 @@
+feature,area,priority,original,clone,notes
+"Middle-click closes editor and tool-window tabs",editor,must,yes,yes,"Closes the pointed Editor, Terminal or Run tab on matching button release; preserves background selection and focus; reuses document and process confirmation paths. Physical packaged Windows verification remains a maintainer check (#522)."

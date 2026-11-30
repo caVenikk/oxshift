@@ -628,3 +628,40 @@ fn a_long_output_keeps_the_last_megabyte(cx: &mut TestAppContext) {
     h.invoke("run.console.clear", json!(null));
     assert_eq!(console_text(&h.run(), 0), "");
 }
+
+#[gpui::test]
+fn middle_click_targets_background_run_and_cancel_keeps_it(cx: &mut TestAppContext) {
+    let (mut h, _dir) = setup(cx);
+    h.open("a.py");
+    set_script(&long_running());
+    h.invoke("run.run", json!(null));
+    h.wait_text(0, "started");
+    h.open("b.py");
+    set_script(&script("echo done", "echo done"));
+    h.invoke("run.run", json!(null));
+    h.wait_status(1, "terminated");
+    h.focus_console();
+    let focus =
+        h.cx.update_window(h.window.into(), |_, w, cx| w.focused(cx))
+            .unwrap();
+    crate::mouse::middle_click(h.cx, h.window.into(), "run-tab-0");
+    assert_eq!(
+        h.state()["dialog"]["title"],
+        json!("Process 'a' Is Running")
+    );
+    h.press("escape");
+    assert_eq!(h.run()["tabs"].as_array().unwrap().len(), 2);
+    assert_eq!(h.run()["selected"], json!(1));
+    assert_eq!(
+        h.cx.update_window(h.window.into(), |_, w, cx| w.focused(cx))
+            .unwrap(),
+        focus
+    );
+    crate::mouse::middle_click(h.cx, h.window.into(), "run-tab-0");
+    h.press("enter");
+    assert_eq!(h.run()["tabs"].as_array().unwrap().len(), 1);
+    assert_eq!(h.run()["tabs"][0]["title"], json!("b"));
+    assert_eq!(h.run()["selected"], json!(0));
+    crate::mouse::middle_click(h.cx, h.window.into(), "run-tab-0");
+    assert!(h.run()["tabs"].as_array().unwrap().is_empty());
+}

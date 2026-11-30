@@ -204,6 +204,7 @@ pub fn trim_middle(text: &str, max: usize) -> String {
 /// The Terminal tool window.
 pub struct TerminalToolWindow {
     tabs: Vec<TerminalTab>,
+    middle_close_target: Option<u64>,
     selected: Option<usize>,
     focus: FocusHandle,
     next_id: u64,
@@ -279,6 +280,7 @@ impl TerminalToolWindow {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
             tabs: Vec::new(),
+            middle_close_target: None,
             selected: None,
             focus: cx.focus_handle(),
             next_id: 0,
@@ -1085,6 +1087,7 @@ impl TerminalToolWindow {
 
     fn render_tab(&self, index: usize, active: bool, cx: &mut Context<Self>) -> AnyElement {
         let tab = &self.tabs[index];
+        let key = tab.id;
         let theme = cx.theme();
         let selected = self.selected == Some(index);
         let hover = theme.color(UiRole::TabHover);
@@ -1129,6 +1132,31 @@ impl TerminalToolWindow {
             .when(!self.popup_open(), |d| {
                 d.tooltip(Tooltip::text(tab.full_title(cx), None))
             })
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    this.middle_close_target = Some(key);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &gpui::MouseUpEvent, _, _| {
+                    if this.middle_close_target == Some(key) {
+                        this.middle_close_target = None;
+                    }
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &gpui::MouseUpEvent, _, cx| {
+                    cx.stop_propagation();
+                    if this.middle_close_target.take() == Some(key) {
+                        cx.emit(TerminalToolWindowEvent::CloseRequested(key));
+                    }
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {

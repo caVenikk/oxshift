@@ -15,7 +15,7 @@ ui::ui_commands! {
     COMMANDS, scope = "Workbench";
     /// A synthetic mouse event in the window.
     SimulateMouse { x: f32, y: f32, action: Option<String> } => "workbench.simulate-mouse", "Simulate Mouse",
-        "Moves the window's mouse to a position (logical pixels from the window's top left corner), or clicks there with the left button (`action`: `move`, the default, or `click`; `down`, `drag` and `up` press the button there, move with it pressed and let it go, for drags; `right-click` clicks with the right button), with synthetic events (macOS); the system pointer does not move and the window is not activated.",
+        "Moves the window's mouse to a position (logical pixels from the window's top left corner), or clicks there with the left button (`action`: `move`, the default, or `click`; `down`, `drag` and `up` press the button there, move with it pressed and let it go, for drags; `right-click` and `middle-click` click their respective buttons), with synthetic events (macOS); the system pointer does not move and the window is not activated.",
         r#"{"x": 400, "y": 300, "action": "click"}"#;
 }
 
@@ -32,6 +32,8 @@ enum Event {
     Up,
     RightDown,
     RightUp,
+    MiddleDown,
+    MiddleUp,
 }
 
 /// The events of [`SimulateMouse`], in order.
@@ -42,6 +44,7 @@ fn events(action: &SimulateMouse) -> &'static [Event] {
         Some("drag") => &[Event::Drag],
         Some("up") => &[Event::Drag, Event::Up],
         Some("right-click") => &[Event::Move, Event::RightDown, Event::RightUp],
+        Some("middle-click") => &[Event::Move, Event::MiddleDown, Event::MiddleUp],
         _ => &[Event::Move],
     }
 }
@@ -112,6 +115,8 @@ mod native {
                 Event::RightUp => (4, 1, 0.0),
                 Event::Move => (5, 0, 0.0),
                 Event::Drag => (6, 0, 1.0),
+                Event::MiddleDown => (25, 1, 1.0),
+                Event::MiddleUp => (26, 1, 0.0),
             };
             // NSPoint is CGPoint on 64-bit macOS; window coordinates start
             // at the bottom left.
@@ -139,13 +144,21 @@ mod native {
                 }
                 // An event made this way reports button 0 (left), which
                 // GPUI reads from `buttonNumber`; a right button event gets
-                // button 1 through its CGEvent.
-                let native = if matches!(event, Event::RightDown | Event::RightUp) {
+                // button 1 and a middle button event gets button 2 through its CGEvent.
+                let native = if matches!(
+                    event,
+                    Event::RightDown | Event::RightUp | Event::MiddleDown | Event::MiddleUp
+                ) {
                     let cg: *mut std::ffi::c_void = msg_send![native, CGEvent];
                     if cg.is_null() {
                         return;
                     }
-                    CGEventSetIntegerValueField(cg, MOUSE_EVENT_BUTTON_NUMBER, 1);
+                    let button = if matches!(event, Event::MiddleDown | Event::MiddleUp) {
+                        2
+                    } else {
+                        1
+                    };
+                    CGEventSetIntegerValueField(cg, MOUSE_EVENT_BUTTON_NUMBER, button);
                     let right: *mut Object = msg_send![class!(NSEvent), eventWithCGEvent: cg];
                     if right.is_null() {
                         return;
@@ -172,6 +185,12 @@ mod native {
                     }
                     Event::RightUp => {
                         let _: () = msg_send![self.view, rightMouseUp: native];
+                    }
+                    Event::MiddleDown => {
+                        let _: () = msg_send![self.view, otherMouseDown: native];
+                    }
+                    Event::MiddleUp => {
+                        let _: () = msg_send![self.view, otherMouseUp: native];
                     }
                 }
             }
@@ -220,6 +239,10 @@ mod tests {
         assert_eq!(events(&at("down")), [Event::Move, Event::Down]);
         assert_eq!(events(&at("drag")), [Event::Drag]);
         assert_eq!(events(&at("up")), [Event::Drag, Event::Up]);
+        assert_eq!(
+            events(&at("middle-click")),
+            [Event::Move, Event::MiddleDown, Event::MiddleUp]
+        );
         assert_eq!(
             events(&at("right-click")),
             [Event::Move, Event::RightDown, Event::RightUp]

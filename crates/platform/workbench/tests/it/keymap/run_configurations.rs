@@ -71,6 +71,13 @@ fn check(h: &mut H, b: &Binding) -> bool {
             h.press(keys);
             assert_eq!(h.run_dialog_selected(), to, "{what}");
         }
+        "run.configurations.dialog.open-choice" => {
+            h.invoke("run.configurations.edit", json!(null));
+            h.invoke("run.configurations.dialog.add", json!({"type": "shell-script"}));
+            h.focus_run_dialog(Some("execute-script-file"));
+            h.press(keys);
+            assert!(!h.run_dialog()["menu"].is_null(), "{what}");
+        }
         "run.configurations.dialog.remove-tag" => {
             h.open_run_dialog();
             let tagged = |h: &mut H| -> Vec<String> {

@@ -3,8 +3,7 @@
 //! is imported and selected, and Run starts it with the project's
 //! interpreter (a stand-in shell script, so no Python is needed).
 
-#![cfg(unix)]
-
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::rc::Rc;
@@ -87,8 +86,10 @@ const WORKSPACE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 "#;
 
 /// Prints its arguments, folder and two variables.
+#[cfg(unix)]
 const PYTHON: &str = "#!/bin/sh\necho \"ARGS:$*\"\necho \"CWD:$(pwd)\"\necho \"FROM_FILE:${FROM_FILE-unset}\"\necho \"EXPLICIT:${EXPLICIT-unset}\"\n";
 
+#[cfg(unix)]
 #[gpui::test]
 fn an_imported_python_configuration_runs_with_the_project_interpreter(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
@@ -162,6 +163,26 @@ fn an_imported_python_configuration_runs_with_the_project_interpreter(cx: &mut T
         idea
     );
 
+    choose_module_and_cancel(cx, window);
+    invoke(cx, window, "run.run", json!(null));
+    let state = wait(cx, window, "the saved module run", |s| {
+        s["tabs"][0]["status"] == "terminated"
+            && s["tabs"][0]["console"]["lines"]
+                .as_array()
+                .is_some_and(|lines| {
+                    lines
+                        .iter()
+                        .any(|line| line["text"] == "ARGS:-m app.main --port 8000")
+                })
+    });
+    assert!(
+        state["tabs"][0]["console"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|line| line["text"] == "ARGS:-m app.main --port 8000")
+    );
+
     // An interpreter the configuration names that is not here: the
     // project's runs, and the status bar says which replaced which.
     invoke(
@@ -189,4 +210,159 @@ fn an_imported_python_configuration_runs_with_the_project_interpreter(cx: &mut T
             python.display()
         ))
     );
+}
+
+fn draw_windows(cx: &mut TestAppContext) {
+    cx.run_until_parked();
+    for window in cx.update(|cx| cx.windows()) {
+        let _ = cx.update_window(window, |_, window, cx| window.draw(cx).clear());
+    }
+}
+
+/// The Python dialog and persisted target are covered on every CI platform;
+/// only the separate shell-backed interpreter/argv test above is Unix-only.
+#[gpui::test]
+fn python_target_mouse_selection_save_reopen_and_cancel(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let root = native_path::canonicalize(dir.path()).unwrap();
+    write(&root, ".idea/workspace.xml", WORKSPACE);
+    write(&root, "app/main.py", "print('hi')\n");
+    let product = Rc::new(oxshift_python::product_with_tools(Default::default()));
+    let window = cx.update(|cx| {
+        workbench::init(cx, &product);
+        workbench::open_main_window(cx, product.clone())
+    });
+    cx.run_until_parked();
+    invoke(
+        cx,
+        window,
+        "project.open-folder",
+        json!({"path": root.display().to_string()}),
+    );
+    wait(cx, window, "the configurations", |s| {
+        s["configurations"]["loading"] == json!(false)
+    });
+    choose_module_and_cancel(cx, window);
+    invoke(
+        cx,
+        window,
+        "run.configurations.edit",
+        json!({"name": "server"}),
+    );
+    let state = invoke(cx, window, "run.state", json!(null));
+    assert_eq!(
+        state["edit_dialog"]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "target")
+            .unwrap()["value"],
+        "module"
+    );
+    assert_eq!(
+        state["edit_dialog"]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "script")
+            .unwrap()["value"],
+        "app.main"
+    );
+}
+
+fn choose_module_and_cancel(cx: &mut TestAppContext, window: WindowHandle<Workbench>) {
+    // Use real hit-tested controls for the target change, not DialogSet.
+    invoke(
+        cx,
+        window,
+        "run.configurations.edit",
+        json!({"name": "server"}),
+    );
+    draw_windows(cx);
+    let main_window = window.into();
+    let dialog_window = cx
+        .update(|cx| ui::dialog_window::modal_of(main_window, cx))
+        .unwrap();
+    let target = gpui::VisualTestContext::from_window(dialog_window, cx)
+        .debug_bounds("run-dialog-choice:target")
+        .unwrap();
+    gpui::VisualTestContext::from_window(dialog_window, cx)
+        .simulate_click(target.center(), gpui::Modifiers::none());
+    draw_windows(cx);
+    let popup = cx
+        .update(|cx| {
+            cx.windows()
+                .into_iter()
+                .find(|w| *w != main_window && *w != dialog_window)
+        })
+        .unwrap_or(dialog_window);
+    let module = gpui::VisualTestContext::from_window(popup, cx)
+        .debug_bounds("menu-item:module")
+        .unwrap();
+    gpui::VisualTestContext::from_window(popup, cx)
+        .simulate_click(module.center(), gpui::Modifiers::none());
+    draw_windows(cx);
+    let state = invoke(cx, window, "run.state", json!(null));
+    let fields = state["edit_dialog"]["fields"].as_array().unwrap();
+    assert_eq!(
+        fields.iter().find(|f| f["id"] == "target").unwrap()["value"],
+        "module"
+    );
+    assert_eq!(
+        fields.iter().find(|f| f["id"] == "script").unwrap()["kind"],
+        "text"
+    );
+    assert_eq!(
+        fields.iter().find(|f| f["id"] == "script").unwrap()["label"],
+        "Module name:"
+    );
+    invoke(
+        cx,
+        window,
+        "run.configurations.dialog.set",
+        json!({"field": "script", "value": "app.main"}),
+    );
+    invoke(cx, window, "run.configurations.dialog.ok", json!(null));
+    invoke(
+        cx,
+        window,
+        "run.configurations.edit",
+        json!({"name": "server"}),
+    );
+    draw_windows(cx);
+    let state = invoke(cx, window, "run.state", json!(null));
+    assert_eq!(
+        state["edit_dialog"]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "target")
+            .unwrap()["value"],
+        "module"
+    );
+    // An unsaved mouse change followed by Cancel keeps the saved module.
+    let dialog_window = cx
+        .update(|cx| ui::dialog_window::modal_of(main_window, cx))
+        .unwrap();
+    let target = gpui::VisualTestContext::from_window(dialog_window, cx)
+        .debug_bounds("run-dialog-choice:target")
+        .unwrap();
+    gpui::VisualTestContext::from_window(dialog_window, cx)
+        .simulate_click(target.center(), gpui::Modifiers::none());
+    draw_windows(cx);
+    let popup = cx
+        .update(|cx| {
+            cx.windows()
+                .into_iter()
+                .find(|w| *w != main_window && *w != dialog_window)
+        })
+        .unwrap_or(dialog_window);
+    let script = gpui::VisualTestContext::from_window(popup, cx)
+        .debug_bounds("menu-item:script")
+        .unwrap();
+    gpui::VisualTestContext::from_window(popup, cx)
+        .simulate_click(script.center(), gpui::Modifiers::none());
+    draw_windows(cx);
+    invoke(cx, window, "run.configurations.dialog.cancel", json!(null));
 }

@@ -45,3 +45,11 @@ name = "RunConfigurationsTree"
 name = "RunConfigurationsTag"
 [context.bindings]
 "backspace" = "run.configurations.dialog.remove-tag"
+
+# A choice opens its list before the dialog's default Enter action.
+[[context]]
+name = "RunConfigurationsChoice"
+[context.bindings]
+"enter" = "run.configurations.dialog.open-choice"
+"down" = "run.configurations.dialog.open-choice"
+"alt-down" = "run.configurations.dialog.open-choice"

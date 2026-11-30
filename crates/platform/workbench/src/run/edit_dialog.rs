@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use themes::{Metric, UiRole};
 use ui::form::{BarButton, BottomBar, ButtonRole, MenuPopup};
 use ui::icons::{Icon, IconName};
-use ui::menu::MenuItem;
+use ui::menu::{ContextMenu, MenuItem, PopupOptions};
 use ui::theme::ThemeExt;
 
 use super::FieldText;
@@ -103,6 +103,9 @@ ui::ui_commands! {
     /// Remove the focused option tag.
     DialogRemoveTag => "run.configurations.dialog.remove-tag", "Remove Option",
         "Turns off the option of the focused tag under the form.";
+    /// Open the focused choice field.
+    DialogOpenChoice => "run.configurations.dialog.open-choice", "Open Choice",
+        "Opens the list of the focused configuration choice field.";
     /// Choose a file for a path field.
     DialogBrowse { field: String } => "run.configurations.dialog.browse", "Browse",
         "Chooses a file or folder for a path field of the selected configuration.",
@@ -178,6 +181,26 @@ pub enum EditDialogEvent {
 /// Whether the product can debug a configuration (the Run button's Debug).
 pub type Debuggable = std::rc::Rc<dyn Fn(&RunConfiguration) -> bool>;
 
+/// A dialog popup uses the same platform surface as ordinary menus: an
+/// independent selectable window on macOS, an owner-window overlay elsewhere.
+enum DialogMenu {
+    Native(MenuPopup),
+    Inline {
+        menu: Entity<ContextMenu>,
+        position: Point<Pixels>,
+        _subscription: Subscription,
+    },
+}
+
+impl DialogMenu {
+    fn menu(&self) -> &Entity<ContextMenu> {
+        match self {
+            Self::Native(popup) => &popup.menu,
+            Self::Inline { menu, .. } => menu,
+        }
+    }
+}
+
 /// A field of the form and its text field.
 struct FieldView {
     field: Field,
@@ -202,7 +225,9 @@ pub struct EditDialog {
     error: Option<String>,
     modified: bool,
     /// The open popup (types, a choice, Modify options).
-    menu: Option<MenuPopup>,
+    menu: Option<DialogMenu>,
+    native_menus: bool,
+    choice_focus: HashMap<String, FocusHandle>,
     /// Where the Add, Modify options and Run popups open.
     add_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
     options_anchor: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -282,6 +307,8 @@ impl EditDialog {
             error: None,
             modified: false,
             menu: None,
+            native_menus: cfg!(target_os = "macos"),
+            choice_focus: HashMap::new(),
             add_anchor: Default::default(),
             options_anchor: Default::default(),
             run_anchor: Default::default(),
@@ -351,13 +378,20 @@ impl EditDialog {
         self.tree_focus.clone()
     }
 
-    /// The text field of a field of the form.
+    /// Exercises the owner-window menu path on a headless test platform.
+    #[cfg(feature = "test-support")]
+    pub fn use_inline_menus(&mut self) {
+        self.native_menus = false;
+    }
+
+    /// The focus of a text or choice field of the form.
     pub fn field_focus(&self, id: &str, cx: &App) -> Option<FocusHandle> {
         self.fields
             .iter()
             .find(|f| f.field.id == id)
             .and_then(|f| f.editor.as_ref())
             .map(|e| e.focus_handle(cx))
+            .or_else(|| self.choice_focus.get(id).cloned())
     }
 
     fn editor_of(&self, type_id: &str) -> Option<Arc<dyn TypeEditor>> {
@@ -596,6 +630,11 @@ impl EditDialog {
         }
         self.reveal();
         for field in fields {
+            if matches!(field.kind, FieldKind::Choice(_)) {
+                self.choice_focus
+                    .entry(field.id.clone())
+                    .or_insert_with(|| cx.focus_handle().tab_stop(true));
+            }
             let editor = match field.kind {
                 FieldKind::Text | FieldKind::Path | FieldKind::Env => Some(editor::field::new(
                     &field.value,
@@ -1223,6 +1262,22 @@ impl EditDialog {
         self.open_menu(items, Some("Add Run Options".into()), at, window, cx);
     }
 
+    fn on_open_choice(
+        &mut self,
+        _: &DialogOpenChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = self
+            .choice_focus
+            .iter()
+            .find(|(_, focus)| focus.is_focused(window))
+            .map(|(id, _)| id.clone());
+        if let Some(id) = id {
+            self.open_choice(&id, window, cx);
+        }
+    }
+
     /// The popup of a choice field.
     fn open_choice(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.commit(cx);
@@ -1232,6 +1287,9 @@ impl EditDialog {
         let FieldKind::Choice(choices) = &f.field.kind else {
             return;
         };
+        let selected = choices
+            .iter()
+            .position(|(value, _)| *value == f.field.value);
         let items: Vec<MenuItem> = choices
             .iter()
             .map(|(value, label)| {
@@ -1250,7 +1308,19 @@ impl EditDialog {
             .get(id)
             .map(|b| b.bottom_left())
             .unwrap_or_default();
-        self.open_menu(items, None, at, window, cx);
+        if let Some(focus) = self.choice_focus.get(id) {
+            window.focus(focus);
+        }
+        self.open_menu_with(
+            items,
+            PopupOptions {
+                selected,
+                ..Default::default()
+            },
+            at,
+            window,
+            cx,
+        );
     }
 
     fn open_menu(
@@ -1261,27 +1331,71 @@ impl EditDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.close_menu(cx);
-        // The shortcuts of the rows where their actions run (here); the
-        // chosen row's action runs in the dialog.
-        let focus = self.focus.clone();
-        self.menu = MenuPopup::open(
+        self.open_menu_with(
             items,
-            title,
+            PopupOptions {
+                title,
+                ..Default::default()
+            },
             position,
-            &focus,
-            !crate::env::background(),
             window,
             cx,
-            Self::close_menu,
         );
+    }
+
+    fn open_menu_with(
+        &mut self,
+        items: Vec<MenuItem>,
+        options: PopupOptions,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_menu(cx);
+        if self.native_menus {
+            self.menu = MenuPopup::open_with(
+                items,
+                options,
+                position,
+                &self.focus,
+                !crate::env::background(),
+                window,
+                cx,
+                Self::close_menu,
+            )
+            .map(DialogMenu::Native);
+        } else {
+            // Ordinary menus on Windows/Linux already use this owner-window
+            // path. Keep clicks and keyboard input in the dialog rather than
+            // depending on native popup ownership/activation implemented only
+            // for macOS by dialog_window.
+            let menu = ContextMenu::popup(
+                items,
+                PopupOptions {
+                    speed_search: true,
+                    ..options
+                },
+                window,
+                cx,
+            );
+            let subscription = cx.subscribe(&menu, |this, _, _: &gpui::DismissEvent, cx| {
+                this.close_menu(cx)
+            });
+            self.menu = Some(DialogMenu::Inline {
+                menu,
+                position,
+                _subscription: subscription,
+            });
+        }
         cx.notify();
     }
 
-    /// Closes the open popup's window.
+    /// Closes the popup's surface.
     fn close_menu(&mut self, cx: &mut Context<Self>) {
         if let Some(open) = self.menu.take() {
-            open.close(cx);
+            if let DialogMenu::Native(open) = open {
+                open.close(cx);
+            }
             cx.notify();
         }
     }
@@ -1464,7 +1578,7 @@ impl EditDialog {
             "options": options,
             "error": self.error,
             "modified": self.modified,
-            "menu": self.menu.as_ref().map(|m| m.menu.read(cx).state_json()),
+            "menu": self.menu.as_ref().map(|m| m.menu().read(cx).state_json()),
             "prompt": self.prompt.as_ref().map(|(d, _)| d.read(cx).state_json()),
             "modify_options_underlined": ui::pointer::link_hovered(&"run-dialog-modify-options".into()),
             "run_button": self.run_button,
@@ -1832,6 +1946,8 @@ impl EditDialog {
             cx,
         )
         .debug_selector(move || selector.clone())
+        .key_context("RunConfigurationsChoice")
+        .track_focus(self.choice_focus.get(&id).expect("choice focus"))
         .child(
             canvas(
                 move |bounds, _, _| {
@@ -2486,6 +2602,12 @@ impl Render for EditDialog {
         let form = self.render_form(c, window, cx);
         let footer = self.render_footer(c, cx);
         let prompt = self.prompt.as_ref().map(|(d, _)| d.clone());
+        let menu = self.menu.as_ref().and_then(|menu| match menu {
+            DialogMenu::Inline { menu, position, .. } => {
+                Some(ui::menu::overlay(menu, *position, window))
+            }
+            DialogMenu::Native(_) => None,
+        });
         div()
             .id("run-dialog")
             .debug_selector(|| "run-dialog".into())
@@ -2511,6 +2633,8 @@ impl Render for EditDialog {
             .on_action(cx.listener(Self::on_expand))
             .on_action(cx.listener(Self::on_collapse))
             .on_action(cx.listener(Self::on_browse))
+            .on_action(cx.listener(Self::on_open_choice))
+            .on_action(crate::simulate::simulate_mouse)
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
                 let alt = e.modifiers.alt;
                 if alt != this.hints {
@@ -2546,6 +2670,7 @@ impl Render for EditDialog {
             )
             .child(footer)
             .children(prompt)
+            .children(menu)
             .child(ui::pointer::frame())
     }
 }

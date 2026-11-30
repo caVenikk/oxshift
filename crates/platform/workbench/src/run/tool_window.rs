@@ -162,6 +162,7 @@ pub struct RunToolWindow {
     focus: FocusHandle,
     provider: Option<RunHook>,
     tabs: Vec<RunTab>,
+    middle_close_target: Option<u64>,
     selected: Option<usize>,
     /// Launches whose command lines are being prepared.
     launching: Vec<LaunchKey>,
@@ -199,6 +200,7 @@ impl RunToolWindow {
             focus: cx.focus_handle(),
             provider,
             tabs: Vec::new(),
+            middle_close_target: None,
             selected: None,
             launching: Vec::new(),
             configs,
@@ -773,6 +775,7 @@ impl RunToolWindow {
 
     fn render_tab(&self, index: usize, active: bool, cx: &mut Context<Self>) -> AnyElement {
         let tab = &self.tabs[index];
+        let key = tab.id;
         let theme = cx.theme();
         let selected = self.selected == Some(index);
         let hover = theme.color(UiRole::TabHover);
@@ -828,6 +831,31 @@ impl RunToolWindow {
                 this.select(index, cx);
                 window.focus(&this.content_focus(cx));
             }))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    this.middle_close_target = Some(key);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &gpui::MouseUpEvent, _, _| {
+                    if this.middle_close_target == Some(key) {
+                        this.middle_close_target = None;
+                    }
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &gpui::MouseUpEvent, window, cx| {
+                    cx.stop_propagation();
+                    if this.middle_close_target.take() == Some(key) {
+                        window.dispatch_action(Box::new(CloseTab { index: Some(index) }), cx);
+                    }
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| {

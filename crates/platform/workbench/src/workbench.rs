@@ -242,6 +242,7 @@ pub struct Workbench {
     panel: Entity<ProjectPanel>,
     /// The tabs of all groups; a group's tabs are in the order of this list.
     tabs: Vec<Tab>,
+    middle_close_target: Option<gpui::EntityId>,
     /// The selected tab of the focused group.
     active: Option<usize>,
     /// The editor area's split windows (`splits.rs`).
@@ -503,6 +504,7 @@ impl Workbench {
             first_frame_reported: false,
             panel,
             tabs: Vec::new(),
+            middle_close_target: None,
             active: None,
             splits: Default::default(),
             pending: 0,
@@ -1517,6 +1519,7 @@ impl Workbench {
         if index >= self.tabs.len() || self.sync_close_asks(index, cx) {
             return;
         }
+        let was_active = self.active == Some(index);
         self.save_tab(index, cx);
         self.tab_closing(cx);
         let tab = self.tabs.remove(index);
@@ -1538,7 +1541,7 @@ impl Workbench {
             TabContent::View(view) => self.view_tab_closed(view.entity_id(), cx),
         }
         self.promote_mirror(&tab, window, cx);
-        self.tab_removed(index, tab.group, tab.key(), true, window, cx);
+        self.tab_removed(index, tab.group, tab.key(), was_active, window, cx);
         self.report_active_file(cx);
         cx.notify();
     }
@@ -2381,6 +2384,7 @@ impl Workbench {
 
     fn render_tab(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let tab = &self.tabs[index];
+        let key = tab.key();
         let pinned = tab.pinned;
         // The tab whose context menu is open looks hovered
         // (`JBTabsImpl.isHoveredOrWithPopup`).
@@ -2571,6 +2575,31 @@ impl Workbench {
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.activate(index, window, cx);
             }))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    this.middle_close_target = Some(key);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &gpui::MouseUpEvent, _, _| {
+                    if this.middle_close_target == Some(key) {
+                        this.middle_close_target = None;
+                    }
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Middle,
+                cx.listener(move |this, _: &gpui::MouseUpEvent, window, cx| {
+                    cx.stop_propagation();
+                    if this.middle_close_target.take() == Some(key) {
+                        this.close_tab(index, window, cx);
+                    }
+                }),
+            )
             // The tab can be dragged to another place or group
             // (`splits/tab_drag.rs`).
             .on_drag(dragged, |dragged, _, _, cx| {

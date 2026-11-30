@@ -1119,3 +1119,27 @@ fn project_sessions_restore_unfocused(cx: &mut TestAppContext) {
     assert_eq!(restored["tabs"][2]["shell"], TEST_SHELL);
     assert_eq!(restored["tabs"][2]["user_defined"], false);
 }
+
+#[gpui::test]
+fn middle_click_targets_terminal_tab_and_cancel_preserves_selection(cx: &mut TestAppContext) {
+    let (mut h, _dir) = setup(cx, keymap::MACOS);
+    h.open_terminal(None);
+    h.start_busy_command();
+    h.invoke("terminal.new-tab", json!(null));
+    h.wait_terminal("second terminal", |s| s["tabs"].as_array().unwrap().len() == 2);
+    h.wait_idle_shell();
+    let focus = h.cx.update_window(h.window.into(), |_, w, cx| w.focused(cx)).unwrap();
+    crate::mouse::middle_click(h.cx, h.window.into(), "terminal-tab-0");
+    h.wait_dialog();
+    h.press("escape");
+    assert_eq!(h.terminal()["tabs"].as_array().unwrap().len(), 2);
+    assert_eq!(h.terminal()["selected"], json!(1));
+    assert_eq!(h.cx.update_window(h.window.into(), |_, w, cx| w.focused(cx)).unwrap(), focus);
+    crate::mouse::middle_click(h.cx, h.window.into(), "terminal-tab-0");
+    h.wait_dialog();
+    h.press("enter");
+    h.wait_terminal("background terminal closed", |s| s["tabs"].as_array().unwrap().len() == 1);
+    assert_eq!(h.terminal()["selected"], json!(0));
+    crate::mouse::middle_click(h.cx, h.window.into(), "terminal-tab-0");
+    h.wait_terminal("last terminal closed", |s| s["tabs"] == json!([]));
+}

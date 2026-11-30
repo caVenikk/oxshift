@@ -95,3 +95,30 @@ pub fn draw(cx: &mut TestAppContext, window: AnyWindowHandle) {
     cx.update_window(window, |_, window, cx| window.draw(cx).clear())
         .unwrap();
 }
+
+/// Clicks the middle button on a rendered selector, through platform input.
+pub fn middle_click(cx: &mut TestAppContext, window: AnyWindowHandle, selector: &'static str) {
+    let at = VisualTestContext::from_window(window, cx)
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is not drawn"))
+        .center();
+    send(
+        cx,
+        window,
+        vec![
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Middle,
+                position: at,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Middle,
+                position: at,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+            }),
+        ],
+    );
+}

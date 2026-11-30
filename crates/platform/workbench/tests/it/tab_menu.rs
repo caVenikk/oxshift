@@ -7,10 +7,10 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use gpui::{AppContext as _, PlatformInput, TestAppContext};
 use gpui::{
     Bounds, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, VisualTestContext,
 };
-use gpui::{PlatformInput, TestAppContext};
 use serde_json::{Value, json};
 use workbench::test_support::keymap::Harness;
 use workbench::{FileType, Product};
@@ -304,4 +304,106 @@ fn close_unmodified_tabs_keeps_changed_files(cx: &mut TestAppContext) {
     // a.py is clean and d.py unversioned: closed; b.py is modified and the
     // pinned c.py (now first) stays.
     assert_eq!(tabs(&mut h), ["c.py", "b.py"]);
+}
+
+#[gpui::test]
+fn middle_click_closes_only_the_pointed_tab_and_preserves_focus(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = open(cx, dir.path());
+    let focus =
+        h.cx.update_window(h.window.into(), |_, w, cx| w.focused(cx))
+            .unwrap();
+    // A release alone, or a press followed by release on another tab, is not a click.
+    let at = bounds(&mut h, "tab-1").center();
+    let other = bounds(&mut h, "tab-0").center();
+    let release = |position| {
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Middle,
+            position,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+        })
+    };
+    mouse::send(h.cx, h.window.into(), vec![release(at)]);
+    assert_eq!(tabs(&mut h).len(), 4);
+    mouse::send(
+        h.cx,
+        h.window.into(),
+        vec![PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Middle,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: 1,
+            first_mouse: false,
+        })],
+    );
+    assert_eq!(tabs(&mut h).len(), 4);
+    mouse::send(h.cx, h.window.into(), vec![release(other), release(at)]);
+    assert_eq!(tabs(&mut h).len(), 4);
+    // Wheel motion is a separate event and must not close a tab.
+    let at = bounds(&mut h, "tab-1").center();
+    VisualTestContext::from_window(h.window.into(), h.cx).simulate_event(gpui::ScrollWheelEvent {
+        position: at,
+        delta: gpui::ScrollDelta::Lines(gpui::point(0.0, -1.0)),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+    });
+    h.draw();
+    assert_eq!(tabs(&mut h).len(), 4);
+    mouse::middle_click(h.cx, h.window.into(), "tab-1");
+    assert_eq!(tabs(&mut h), ["a.py", "c.py", "d.py"]);
+    assert_eq!(h.state()["active_tab"], json!(2));
+    assert_eq!(
+        h.cx.update_window(h.window.into(), |_, w, cx| w.focused(cx))
+            .unwrap(),
+        focus
+    );
+    mouse::middle_click(h.cx, h.window.into(), "tab-2");
+    assert_eq!(tabs(&mut h), ["a.py", "c.py"]);
+    assert_eq!(h.state()["active_tab"], json!(1));
+}
+
+#[gpui::test]
+fn middle_click_modified_deleted_document_can_be_cancelled(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = open(cx, dir.path());
+    h.invoke("editor.type", json!({"text": "unsaved = 1\n"}));
+    std::fs::remove_file(dir.path().join("d.py")).unwrap();
+    h.invoke("workbench.synchronize", json!(null));
+    let start = Instant::now();
+    while h.state()["tabs"][3]["deleted"] != json!(true) {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "deleted file not detected"
+        );
+        support::tick(h.cx);
+        h.draw();
+    }
+    mouse::middle_click(h.cx, h.window.into(), "tab-3");
+    assert_eq!(h.state()["dialog"]["title"], json!("Close Document"));
+    h.invoke("dialog.cancel", json!(null));
+    assert_eq!(tabs(&mut h).len(), 4);
+    assert_eq!(h.state()["active_tab"], json!(3));
+    assert_eq!(h.state()["tabs"][3]["modified"], json!(true));
+    let text = h.workbench(|w, cx| w.active_editor().unwrap().read(cx).text());
+    assert_eq!(text, "unsaved = 1\nd = 1\n");
+    assert!(!dir.path().join("d.py").exists());
+}
+
+#[gpui::test]
+fn middle_click_background_editor_does_not_steal_project_focus(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = open(cx, dir.path());
+    h.invoke("workbench.toggle-project", json!(null));
+    let focus =
+        h.cx.update_window(h.window.into(), |_, w, cx| w.focused(cx))
+            .unwrap();
+    mouse::middle_click(h.cx, h.window.into(), "tab-0");
+    assert_eq!(tabs(&mut h), ["b.py", "c.py", "d.py"]);
+    assert_eq!(h.state()["active_tab"], json!(2));
+    assert_eq!(
+        h.cx.update_window(h.window.into(), |_, w, cx| w.focused(cx))
+            .unwrap(),
+        focus
+    );
 }

@@ -72,6 +72,7 @@ def frames(data):
                     b, g, r, alpha = payload[row + x * 4:row + x * 4 + 4]
                     mask = payload[40 + size * size * 4 + (size - y - 1) * stride + x // 8] & (128 >> (x % 8))
                     require(bool(mask) == (alpha == 0), 'ICO AND mask differs from alpha transparency')
+                    require(alpha != 0 or (r, g, b) == (0, 0, 0), 'transparent ICO pixel has nonzero XOR color')
                     rgba.extend((r, g, b, alpha))
         result.append((size, bytes(rgba)))
     return result
@@ -120,6 +121,8 @@ def generate():
                 for y in range(size - 1, -1, -1):
                     for x in range(size):
                         r, g, b, alpha = frame.getpixel((x, y))
+                        if alpha == 0:
+                            r = g = b = 0
                         bitmap.extend((b, g, r, alpha))
                         if alpha == 0:
                             mask_bits[(size - 1 - y) * stride + x // 8] |= 128 >> (x % 8)

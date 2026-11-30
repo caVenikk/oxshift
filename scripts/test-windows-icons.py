@@ -32,6 +32,13 @@ class RoundedWindowsIcons(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'AND mask'):
             icons.frames(data)
 
+    def test_transparent_dib_pixels_cannot_xor_the_background(self):
+        data = bytearray((icons.ROOT / 'assets/brand/oxshift.ico').read_bytes())
+        length, at = struct.unpack_from('<II', data, 14)
+        data[at + 40 + 15 * 16 * 4] = 255
+        with self.assertRaisesRegex(ValueError, 'XOR color'):
+            icons.frames(data)
+
     def test_products_keep_distinct_artwork(self):
         platform, python = [icons.frames((icons.ROOT / 'assets/brand' / (product + '.ico')).read_bytes())
                             for product in icons.PRODUCTS]

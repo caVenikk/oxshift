@@ -299,3 +299,149 @@ fn macos_report_shortcut_reaches_global_handler_from_modal_settings(cx: &mut Tes
 fn windows_report_shortcut_reaches_global_handler_from_modal_settings(cx: &mut TestAppContext) {
     report_shortcut_in_modal_settings(cx, workbench::keymap::WINDOWS_NAME, "ctrl-alt-shift-b");
 }
+
+fn popup(h: &mut H) -> Value {
+    h.invoke("workbench.state", json!(null))["main_menu_popup"].clone()
+}
+
+#[gpui::test]
+fn app_drawn_menu_restores_focus_and_invokes_the_original_editor(cx: &mut TestAppContext) {
+    let mut h = open(cx);
+    h.cx.update(|cx| {
+        workbench::keymap::active::activate(workbench::keymap::WINDOWS_NAME, cx).unwrap()
+    });
+    let project = h.folder("menu-demo");
+    h.open(&project);
+    h.invoke("project.open-file", json!({"path": "main.py"}));
+    h.invoke("editor.select-all", json!(null));
+    let focus =
+        h.cx.update_window(h.window.into(), |_, window, cx| window.focused(cx))
+            .unwrap();
+    h.invoke("main-menu.open", json!({"menu": "Edit"}));
+    let state = popup(&mut h);
+    let copy = state["popup"]["levels"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["command"] == "editor.copy")
+        .unwrap();
+    assert_eq!(copy["enabled"], true);
+    assert!(copy["shortcut"].as_str().unwrap().contains('C'));
+    h.invoke("menu.choose-command", json!({"command": "editor.copy"}));
+    assert!(popup(&mut h).is_null());
+    assert_eq!(
+        h.cx.read_from_clipboard()
+            .and_then(|item| item.text())
+            .as_deref(),
+        Some("print('hi')\n")
+    );
+    assert_eq!(
+        h.cx.update_window(h.window.into(), |_, window, cx| window.focused(cx))
+            .unwrap(),
+        focus
+    );
+    h.invoke("main-menu.open", json!({"menu": "Edit"}));
+    h.cx.simulate_keystrokes(h.window.into(), "escape");
+    h.draw();
+    assert!(popup(&mut h).is_null());
+    assert_eq!(
+        h.cx.update_window(h.window.into(), |_, window, cx| window.focused(cx))
+            .unwrap(),
+        focus
+    );
+}
+
+#[gpui::test]
+fn app_drawn_menu_disabled_rows_and_nested_keyboard_navigation(cx: &mut TestAppContext) {
+    let mut h = open(cx);
+    h.invoke("main-menu.open", json!({"menu": "File"}));
+    let state = popup(&mut h);
+    let close = state["popup"]["levels"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["command"] == "project.close")
+        .unwrap();
+    assert_eq!(close["enabled"], false);
+    h.cx.simulate_keystrokes(h.window.into(), "escape");
+    h.draw();
+    h.invoke("main-menu.open", json!({"menu": "View"}));
+    h.cx.simulate_keystrokes(h.window.into(), "right");
+    h.draw();
+    assert_eq!(
+        popup(&mut h)["popup"]["levels"].as_array().unwrap().len(),
+        2
+    );
+    h.cx.simulate_keystrokes(h.window.into(), "escape");
+    h.draw();
+    assert_eq!(
+        popup(&mut h)["popup"]["levels"].as_array().unwrap().len(),
+        1
+    );
+    h.cx.simulate_keystrokes(h.window.into(), "left");
+    h.draw();
+    assert_eq!(popup(&mut h)["title"], "Edit");
+    h.cx.simulate_keystrokes(h.window.into(), "escape");
+    h.draw();
+    assert!(popup(&mut h).is_null());
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn windows_headings_remain_clickable_while_the_menu_is_open(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, VisualTestContext};
+    let mut h = open(cx);
+    let mut view = VisualTestContext::from_window(h.window.into(), h.cx);
+    let file = view.debug_bounds("main-menu-File").unwrap().center();
+    let edit = view.debug_bounds("main-menu-Edit").unwrap().center();
+    view.simulate_click(file, Modifiers::none());
+    h.draw();
+    assert_eq!(popup(&mut h)["title"], "File");
+    VisualTestContext::from_window(h.window.into(), h.cx).simulate_mouse_move(
+        edit,
+        None,
+        Modifiers::none(),
+    );
+    h.draw();
+    assert_eq!(popup(&mut h)["title"], "Edit");
+    VisualTestContext::from_window(h.window.into(), h.cx).simulate_click(edit, Modifiers::none());
+    h.draw();
+    assert!(popup(&mut h).is_null());
+}
+
+#[cfg(windows)]
+#[gpui::test]
+fn windows_narrow_caption_keeps_controls_and_all_menu_groups(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, VisualTestContext, px, size};
+    let mut h = open(cx);
+    VisualTestContext::from_window(h.window.into(), h.cx)
+        .simulate_resize(size(px(340.0), px(600.0)));
+    h.draw();
+    let mut view = VisualTestContext::from_window(h.window.into(), h.cx);
+    let caption = view.debug_bounds("windows-caption").unwrap();
+    let menu = view.debug_bounds("main-menu-*").unwrap();
+    let minimize = view.debug_bounds("caption-minimize").unwrap();
+    let maximize = view.debug_bounds("caption-maximize").unwrap();
+    let close = view.debug_bounds("caption-close").unwrap();
+    let toolbar = view.debug_bounds("toolbar").unwrap();
+    assert!(menu.right() <= minimize.left());
+    assert_eq!(minimize.right(), maximize.left());
+    assert_eq!(maximize.right(), close.left());
+    assert_eq!(close.right(), caption.right());
+    assert_eq!(caption.bottom(), toolbar.top());
+    view.simulate_click(menu.center(), Modifiers::none());
+    h.draw();
+    let state = popup(&mut h);
+    let labels: Vec<_> = state["popup"]["levels"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["label"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "File", "Edit", "View", "Navigate", "Code", "Refactor", "Run", "Git", "Window", "Help"
+        ]
+    );
+}

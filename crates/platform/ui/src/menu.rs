@@ -1020,6 +1020,25 @@ impl ContextMenu {
         self.dismissed
     }
 
+    /// Menu bars switch headings only at the root; nested levels retain
+    /// the ordinary Left/Right submenu navigation.
+    pub fn is_root_level(&self) -> bool {
+        self.selected.len() == 1
+    }
+
+    /// Menu-bar keyboard entry selects the first enabled root item before
+    /// the first frame; dispatching a key before layout has no focus path yet.
+    pub fn select_first(&mut self, cx: &mut Context<Self>) {
+        self.selected = vec![self.first_selectable()];
+        cx.notify();
+    }
+
+    pub fn selected_has_submenu(&self) -> bool {
+        self.selected[self.innermost()]
+            .and_then(|index| self.level_items(self.innermost()).get(index))
+            .is_some_and(MenuItem::has_submenu)
+    }
+
     fn level_items(&self, level: usize) -> &[MenuItem] {
         let mut items = self.items.as_slice();
         for selected in &self.selected[..level] {
@@ -2657,23 +2676,43 @@ pub fn overlay_at(
     corner: Corner,
     window: &Window,
 ) -> AnyElement {
+    overlay_below(menu, position, corner, px(0.0), window)
+}
+
+/// A menu bar stays interactive above the dismiss backdrop. Popup surfaces
+/// still occlude the content below them and use normal submenu navigation.
+pub fn overlay_below(
+    menu: &Entity<ContextMenu>,
+    position: Point<Pixels>,
+    corner: Corner,
+    top: Pixels,
+    window: &Window,
+) -> AnyElement {
     let size = window.viewport_size();
     let backdrop_menu = menu.clone();
     deferred(
         anchored().position(point(px(0.0), px(0.0))).child(
             div()
-                .id("menu-backdrop")
-                .occlude()
                 .w(size.width)
                 .h(size.height)
-                .on_mouse_down(MouseButton::Left, {
-                    let menu = backdrop_menu.clone();
-                    move |_, window, cx| menu.update(cx, |m, cx| m.dismiss(window, cx))
-                })
-                .on_mouse_down(MouseButton::Right, {
-                    let menu = backdrop_menu.clone();
-                    move |_, window, cx| menu.update(cx, |m, cx| m.dismiss(window, cx))
-                })
+                .child(
+                    div()
+                        .id("menu-backdrop")
+                        .absolute()
+                        .top(top)
+                        .left_0()
+                        .occlude()
+                        .w(size.width)
+                        .h((size.height - top).max(px(0.0)))
+                        .on_mouse_down(MouseButton::Left, {
+                            let menu = backdrop_menu.clone();
+                            move |_, window, cx| menu.update(cx, |m, cx| m.dismiss(window, cx))
+                        })
+                        .on_mouse_down(MouseButton::Right, {
+                            let menu = backdrop_menu.clone();
+                            move |_, window, cx| menu.update(cx, |m, cx| m.dismiss(window, cx))
+                        }),
+                )
                 .child(
                     anchored()
                         .position(position)

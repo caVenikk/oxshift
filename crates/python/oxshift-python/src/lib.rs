@@ -222,6 +222,11 @@ pub fn product() -> Product {
         file_types: python_files().into(),
         file_associations: FILE_ASSOCIATIONS.to_vec(),
         icons: ICONS.to_vec(),
+        caption_icon: Some(IconSvg {
+            name: "product/python-caption",
+            light: brand::CAPTION_ICON,
+            dark: None,
+        }),
         left_stripe_bottom: vec![
             StripeItem {
                 id: "stripe-python-packages",
@@ -436,6 +441,22 @@ mod tests {
 
     #[test]
     fn product_icons_rasterize() {
+        let caption = product().caption_icon.unwrap();
+        assert_eq!(caption.name, "product/python-caption");
+        assert_ne!(caption.name, product().welcome.icon.unwrap().0);
+        for size in [20, 30] {
+            let image = ui::icons::rasterize(caption.light, size).unwrap();
+            let bytes = image.as_bytes(0).unwrap();
+            let size = size as usize;
+            for corner in [0, size - 1, size * (size - 1), size * size - 1] {
+                assert_eq!(
+                    bytes[corner * 4 + 3],
+                    0,
+                    "caption corner must be transparent"
+                );
+            }
+            assert_eq!(bytes[(size * (size / 2) + size / 2) * 4 + 3], 255);
+        }
         for icon in ICONS {
             assert!(
                 ui::icons::rasterize(icon.light, 32).is_some(),

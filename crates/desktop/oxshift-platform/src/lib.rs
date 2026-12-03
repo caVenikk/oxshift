@@ -8,6 +8,11 @@ pub fn product() -> Product {
     let product = Product {
         name: brand::INFO.name,
         app_info: brand::INFO,
+        caption_icon: Some(IconSvg {
+            name: "product/platform-caption",
+            light: brand::CAPTION_ICON,
+            dark: None,
+        }),
         icons: vec![IconSvg {
             name: "product/platform",
             light: brand::ICON,
@@ -39,6 +44,22 @@ mod tests {
     #[test]
     fn standalone_has_no_language_product_capabilities() {
         let product = product();
+        let caption = product.caption_icon.unwrap();
+        assert_eq!(caption.name, "product/platform-caption");
+        assert_eq!(caption.light, brand::CAPTION_ICON);
+        for size in [20, 30] {
+            let image = ui::icons::rasterize(caption.light, size).unwrap();
+            let bytes = image.as_bytes(0).unwrap();
+            let size = size as usize;
+            for corner in [0, size - 1, size * (size - 1), size * size - 1] {
+                assert_eq!(
+                    bytes[corner * 4 + 3],
+                    0,
+                    "caption corner must be transparent"
+                );
+            }
+            assert_eq!(bytes[(size * (size / 2) + size / 2) * 4 + 3], 255);
+        }
         let file_types = workbench::file_types::FileTypes::new(&product.file_types);
         for (file, expected) in [("demo.py", "python"), ("query.sql", "sql")] {
             let ty = file_types.for_path(std::path::Path::new(file)).unwrap();

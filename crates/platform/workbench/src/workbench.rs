@@ -62,6 +62,7 @@ mod version_control;
 mod views;
 mod welcome;
 mod window_actions;
+pub(crate) mod windows_chrome;
 
 use crate::tool_windows::Area;
 pub use crate::tool_windows::{BOTTOM_WEIGHT, PROJECT_WIDTH, ToolWindow};
@@ -252,6 +253,7 @@ pub struct Workbench {
     tab_bounds: Rc<std::cell::RefCell<Vec<Bounds<Pixels>>>>,
     /// The context menu of a tab while open (`tab_menu.rs`).
     tab_menu: Option<tab_menu::TabMenu>,
+    menu_bar: windows_chrome::MenuBar,
     /// The context menu of the text editor while open (`editor_menu.rs`).
     editor_menu: Option<editor_menu::EditorMenu>,
     /// The Rename dialog of the code intelligence while open
@@ -554,6 +556,7 @@ impl Workbench {
             window_parts: Vec::new(),
             tab_bounds: Default::default(),
             tab_menu: None,
+            menu_bar: Default::default(),
             editor_menu: None,
             code_rename: None,
             _subscriptions: subscriptions,
@@ -944,6 +947,7 @@ impl Workbench {
             "active_tab": self.active,
             "splits": self.splits_json(cx),
             "tab_menu": self.tab_menu_json(cx),
+            "main_menu_popup": self.main_menu_popup_json(cx),
             "editor_menu": self.editor_menu_json(cx),
             "code_rename": self.code_rename_json(cx),
             "navigation": self.navigation.history.state_json(rel),
@@ -2297,13 +2301,15 @@ impl Workbench {
         let theme = cx.theme();
         window.viewport_size().height
             - theme.metric(Metric::ToolbarHeight)
+            - windows_chrome::height()
             - chrome::status_metrics(cx).0
     }
 
     fn render_go_to_line(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let field = self.go_to_line_field()?.clone();
         let theme = cx.theme();
-        let top = theme.metric(Metric::ToolbarHeight) + px(GO_TO_LINE_TOP);
+        let top =
+            theme.metric(Metric::ToolbarHeight) + windows_chrome::height() + px(GO_TO_LINE_TOP);
         let popup = div()
             .id("go-to-line")
             .debug_selector(|| "go-to-line".into())
@@ -2968,8 +2974,14 @@ impl Render for Workbench {
         });
         let mut root = ui::components::root(cx)
             .id("workbench")
-            .key_context("Workbench")
+            .key_context(if cfg!(windows) {
+                "Workbench WindowsFrame"
+            } else {
+                "Workbench"
+            })
             .track_focus(&self.focus)
+            .on_action(cx.listener(Self::open_main_menu))
+            .capture_key_down(cx.listener(Self::main_menu_key))
             .on_action(crate::simulate::simulate_mouse)
             .on_action(cx.listener(Self::toggle_project))
             .on_action(cx.listener(Self::toggle_run))
@@ -3114,6 +3126,7 @@ impl Render for Workbench {
             .bg(frame)
             // The project's colour under everything (the Islands themes).
             .children(self.frame_project_color(window, cx))
+            .children(self.render_windows_chrome(window, cx))
             .child(self.render_toolbar(window, &run_widget, cx))
             .child(
                 div()
@@ -3178,6 +3191,7 @@ impl Render for Workbench {
             })
             .children(self.render_find_hint(window.viewport_size().height, cx))
             .children(marker_popup)
+            .children(self.render_main_menu_popup(window))
             .children(debug_overlay)
             .children(
                 self.code_intel

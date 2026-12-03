@@ -1,0 +1,16 @@
+
+# Windows app-drawn menu bar; Linux retains its existing window behavior.
+[[context]]
+name = "WindowsFrame"
+[context.bindings]
+"f10" = "main-menu.open"
+"alt-f" = { command = "main-menu.open", args = { menu = "File" } }
+"alt-e" = { command = "main-menu.open", args = { menu = "Edit" } }
+"alt-v" = { command = "main-menu.open", args = { menu = "View" } }
+"alt-n" = { command = "main-menu.open", args = { menu = "Navigate" } }
+"alt-c" = { command = "main-menu.open", args = { menu = "Code" } }
+"alt-r" = { command = "main-menu.open", args = { menu = "Refactor" } }
+"alt-u" = { command = "main-menu.open", args = { menu = "Run" } }
+"alt-g" = { command = "main-menu.open", args = { menu = "Git" } }
+"alt-w" = { command = "main-menu.open", args = { menu = "Window" } }
+"alt-h" = { command = "main-menu.open", args = { menu = "Help" } }

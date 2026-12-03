@@ -106,6 +106,9 @@ pub struct Product {
     pub app_info: app_info::AppInfo,
     /// Icons of the product (file types, tool windows).
     pub icons: Vec<IconSvg>,
+    /// Original product artwork for the app-drawn window caption, distinct
+    /// from language/file icons. Never recolored by an imported theme.
+    pub caption_icon: Option<IconSvg>,
     /// Extra tool window buttons in the lower group of the left stripe.
     pub left_stripe_bottom: Vec<StripeItem>,
     /// The product's widgets in the status bar, in order, right of the
@@ -174,6 +177,9 @@ pub fn init(cx: &mut App, product: &Product) {
     project::set_auto_exclusions(product.auto_excluded);
     ui::init(cx, env::theme_kind());
     ui::icons::register(cx, &product.icons);
+    if let Some(icon) = product.caption_icon {
+        ui::icons::register_original(cx, &[icon]);
+    }
     ui::command::register(cx, commands::COMMANDS);
     ui::command::register(cx, commands::GO_TO_LINE_COMMANDS);
     ui::command::register(cx, crate::notifications::COMMANDS);
@@ -373,7 +379,8 @@ pub fn init(cx: &mut App, product: &Product) {
 
 /// Window options of the main window: the content extends under a
 /// transparent title bar on macOS (the main toolbar takes its place, the
-/// window buttons sit inside it); other platforms keep the native frame.
+/// window buttons sit inside it). Windows keeps native resize/system
+/// semantics but replaces its caption after creation; Linux is unchanged.
 pub fn window_options(cx: &App, product: &Product) -> WindowOptions {
     let (width, height) = env::window_size().unwrap_or(WINDOW_SIZE);
     let content = size(px(width), px(height));
@@ -413,6 +420,8 @@ pub fn open_main_window_with(
     options: WindowOptions,
 ) -> WindowHandle<Workbench> {
     cx.open_window(options, |window, cx| {
+        #[cfg(windows)]
+        crate::windows_frame::install(window);
         let workbench = cx.new(|cx| Workbench::new(product.clone(), window, cx));
         // Autosave and sync follow the application settings.
         workbench.update(cx, |w, cx| {

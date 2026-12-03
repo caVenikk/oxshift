@@ -827,6 +827,14 @@ pub struct ChosenEvent(pub Box<dyn Action>);
 /// highlighted theme with it (`QuickChangeLookAndFeel`).
 pub struct HighlightEvent(pub Option<Box<dyn Action>>);
 
+/// A menu bar can switch headings when a horizontal navigation command
+/// reaches the root without opening or closing a submenu.
+#[derive(Clone, Copy)]
+pub enum RootNavigation {
+    Previous,
+    Next,
+}
+
 /// An open context menu or list popup.
 pub struct ContextMenu {
     focus: FocusHandle,
@@ -881,6 +889,7 @@ pub struct ContextMenu {
 impl EventEmitter<DismissEvent> for ContextMenu {}
 impl EventEmitter<ChosenEvent> for ContextMenu {}
 impl EventEmitter<HighlightEvent> for ContextMenu {}
+impl EventEmitter<RootNavigation> for ContextMenu {}
 
 impl Focusable for ContextMenu {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -1018,6 +1027,13 @@ impl ContextMenu {
     /// The menu was closed.
     pub fn is_dismissed(&self) -> bool {
         self.dismissed
+    }
+
+    /// Menu-bar keyboard entry selects the first enabled root item before
+    /// the first frame; dispatching a key before layout has no focus path yet.
+    pub fn select_first(&mut self, cx: &mut Context<Self>) {
+        self.selected = vec![self.first_selectable()];
+        cx.notify();
     }
 
     fn level_items(&self, level: usize) -> &[MenuItem] {
@@ -1429,7 +1445,9 @@ impl ContextMenu {
             self.step(1, cx);
             return;
         }
-        self.open_selected_submenu(cx);
+        if !self.open_selected_submenu(cx) && level == 0 {
+            cx.emit(RootNavigation::Next);
+        }
     }
 
     fn close_submenu(&mut self, _: &CloseSubmenu, _: &mut Window, cx: &mut Context<Self>) {
@@ -1438,6 +1456,8 @@ impl ContextMenu {
             self.unpin_closed();
             self.highlight_changed(cx);
             cx.notify();
+        } else {
+            cx.emit(RootNavigation::Previous);
         }
     }
 
@@ -2657,23 +2677,43 @@ pub fn overlay_at(
     corner: Corner,
     window: &Window,
 ) -> AnyElement {
+    overlay_below(menu, position, corner, px(0.0), window)
+}
+
+/// A menu bar stays interactive above the dismiss backdrop. Popup surfaces
+/// still occlude the content below them and use normal submenu navigation.
+pub fn overlay_below(
+    menu: &Entity<ContextMenu>,
+    position: Point<Pixels>,
+    corner: Corner,
+    top: Pixels,
+    window: &Window,
+) -> AnyElement {
     let size = window.viewport_size();
     let backdrop_menu = menu.clone();
     deferred(
         anchored().position(point(px(0.0), px(0.0))).child(
             div()
-                .id("menu-backdrop")
-                .occlude()
                 .w(size.width)
                 .h(size.height)
-                .on_mouse_down(MouseButton::Left, {
-                    let menu = backdrop_menu.clone();
-                    move |_, window, cx| menu.update(cx, |m, cx| m.dismiss(window, cx))
-                })
-                .on_mouse_down(MouseButton::Right, {
-                    let menu = backdrop_menu.clone();
-                    move |_, window, cx| menu.update(cx, |m, cx| m.dismiss(window, cx))
-                })
+                .child(
+                    div()
+                        .id("menu-backdrop")
+                        .absolute()
+                        .top(top)
+                        .left_0()
+                        .occlude()
+                        .w(size.width)
+                        .h((size.height - top).max(px(0.0)))
+                        .on_mouse_down(MouseButton::Left, {
+                            let menu = backdrop_menu.clone();
+                            move |_, window, cx| menu.update(cx, |m, cx| m.dismiss(window, cx))
+                        })
+                        .on_mouse_down(MouseButton::Right, {
+                            let menu = backdrop_menu.clone();
+                            move |_, window, cx| menu.update(cx, |m, cx| m.dismiss(window, cx))
+                        }),
+                )
                 .child(
                     anchored()
                         .position(position)

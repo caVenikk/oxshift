@@ -525,6 +525,7 @@ fn pointer_shapes_over_text_gutter_and_splitter(cx: &mut TestAppContext) {
     let (origin, lh, cw) = editor.read_with(cx, |e, _| e.text_geometry().unwrap());
     let vcx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
     let splitter = vcx.debug_bounds("project-splitter").unwrap().center();
+    let toolbar = vcx.debug_bounds("toolbar").unwrap();
     let y = origin.y + lh / 2.0;
     for (position, expected) in [
         (
@@ -537,7 +538,7 @@ fn pointer_shapes_over_text_gutter_and_splitter(cx: &mut TestAppContext) {
         ),
         (splitter, gpui::CursorStyle::ResizeLeftRight),
         (
-            gpui::point(gpui::px(300.0), gpui::px(20.0)),
+            gpui::point(gpui::px(300.0), toolbar.center().y),
             gpui::CursorStyle::Arrow,
         ),
     ] {

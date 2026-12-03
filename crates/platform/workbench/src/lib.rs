@@ -44,6 +44,8 @@ pub mod terminal;
 pub mod test_support;
 pub mod tool_windows;
 pub mod welcome;
+#[cfg(windows)]
+mod windows_frame;
 pub mod workbench;
 
 pub use crate::settings::{SaveSettings, SyncSettings};

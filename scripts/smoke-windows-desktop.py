@@ -14,6 +14,7 @@ import zipfile
 
 from windows_icons import verify_icon
 from windows_caption_icon import inspect_caption_icon
+from windows_frame_probe import inspect_window_frame
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCTS = {
@@ -245,6 +246,10 @@ def runtime_smoke(package, executable, version, mode):
         except (OSError, ValueError, AttributeError) as error:
             caption_icon = {'status': 'failed', 'reason': type(error).__name__}
         try:
+            window_frame = inspect_window_frame(process.pid)
+        except (OSError, ValueError, AttributeError) as error:
+            window_frame = {'status': 'failed', 'reason': str(error)}
+        try:
             output, _ = process.communicate(timeout=75)
         except subprocess.TimeoutExpired:
             subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True, check=False)
@@ -264,11 +269,12 @@ def runtime_smoke(package, executable, version, mode):
         terminal = command_results(log, 'terminal.state')
         validate_terminal(terminal)
         require(caption_icon['status'] != 'failed', 'caption icon inspection failed: ' + json.dumps(caption_icon, sort_keys=True))
+        require(window_frame['status'] != 'failed', 'window frame inspection failed: ' + json.dumps(window_frame, sort_keys=True))
         complete = (all(image['status'] == 'saved' for group in captures for image in group)
-                    and caption_icon['status'] == 'passed')
-        require(mode != 'required' or complete, 'window capture or caption icon unavailable on required desktop runner')
+                    and caption_icon['status'] == 'passed' and window_frame['status'] == 'passed')
+        require(mode != 'required' or complete, 'window capture, caption icon or frame unavailable on required desktop runner')
         return {'status': 'passed' if complete else 'partial', 'portable_settings': 'passed',
-                'terminal': 'passed', 'report_captures': captures, 'caption_icon': caption_icon}
+                'terminal': 'passed', 'report_captures': captures, 'caption_icon': caption_icon, 'window_frame': window_frame}
 
 
 def inspect_package(package, version, mode):

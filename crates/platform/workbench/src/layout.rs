@@ -38,7 +38,9 @@ pub fn min_island(gap: f32) -> f32 {
 pub fn window_min_size(cx: &App) -> Size<Pixels> {
     let theme = cx.theme();
     let gap = f32::from(theme.metric(Metric::IslandGap));
-    let fixed = theme.metric(Metric::ToolbarHeight) + crate::chrome::status_metrics(cx).0;
+    let fixed = theme.metric(Metric::ToolbarHeight)
+        + crate::chrome::status_metrics(cx).0
+        + crate::workbench::windows_chrome::height();
     size(
         px(WINDOW_MIN_WIDTH),
         fixed + px(2.0 * min_island(gap) + gap),

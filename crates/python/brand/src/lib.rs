@@ -37,6 +37,10 @@ macro_rules! env_name {
 /// Short name, in sentences and menus.
 pub const PRODUCT_NAME: &str = "Oxshift Python";
 
+/// Original product artwork for app-drawn desktop captions.
+pub const CAPTION_ICON: &[u8] =
+    include_bytes!("../../../../assets/brand/oxshift-python-caption.svg");
+
 /// Full name, in window titles and user agents.
 pub const PRODUCT_FULL_NAME: &str = "Oxshift Python IDE";
 

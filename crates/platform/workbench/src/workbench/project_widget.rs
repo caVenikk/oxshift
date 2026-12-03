@@ -326,7 +326,12 @@ impl Workbench {
     /// themes without islands: layers drawn before the toolbar's widgets.
     /// The Islands themes paint it on the frame instead
     /// ([`Self::frame_project_color`]).
-    pub(super) fn toolbar_project_color(&self, height: Pixels, cx: &App) -> Vec<AnyElement> {
+    pub(super) fn toolbar_project_color(
+        &self,
+        height: Pixels,
+        selector: &'static str,
+        cx: &App,
+    ) -> Vec<AnyElement> {
         if cx.theme().controls() == Controls::New {
             return Vec::new();
         }
@@ -337,7 +342,7 @@ impl Workbench {
         let band = |x: f32, width: f32| div().absolute().top_0().left(px(x)).w(px(width)).h(height);
         vec![
             band(left, center - left)
-                .debug_selector(|| "toolbar-project-color".into())
+                .debug_selector(move || selector.into())
                 .bg(linear_gradient(
                     90.0,
                     linear_color_stop(main, 0.0),

@@ -1,3 +1,4 @@
+import ctypes
 import importlib.util
 import json
 from pathlib import Path
@@ -5,6 +6,8 @@ import struct
 import tempfile
 import unittest
 from unittest.mock import patch
+
+from windows_frame_probe import frame_sample
 import zipfile
 
 SPEC = importlib.util.spec_from_file_location('smoke', Path(__file__).with_name('smoke-windows-desktop.py'))
@@ -180,14 +183,21 @@ class WindowsSmokeFixtures(unittest.TestCase):
                     report.writestr('report.json', json.dumps(metadata))
             return Process()
 
-        for icon_status in ('not-run', 'passed', 'failed'):
-            with self.subTest(icon_status=icon_status), \
+        for icon_status, frame_status in (('not-run', 'passed'), ('passed', 'passed'),
+                                          ('failed', 'passed'), ('passed', 'failed'),
+                                          ('passed', 'not-run')):
+            with self.subTest(icon_status=icon_status, frame_status=frame_status), \
                  patch.object(smoke, 'desktop_available', return_value=True), \
                  patch.object(smoke, 'inspect_caption_icon', return_value={'status': icon_status}), \
+                 patch.object(smoke, 'inspect_window_frame', return_value={'status': frame_status}), \
                  patch.object(smoke.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, create=True), \
                  patch.object(smoke.subprocess, 'Popen', side_effect=launch):
                 if icon_status == 'failed':
                     with self.assertRaisesRegex(ValueError, 'caption icon inspection failed'):
+                        smoke.runtime_smoke(self.root, self.exe.name, '2026.1', 'auto')
+                    continue
+                if frame_status == 'failed':
+                    with self.assertRaisesRegex(ValueError, 'window frame inspection failed'):
                         smoke.runtime_smoke(self.root, self.exe.name, '2026.1', 'auto')
                     continue
                 result = smoke.runtime_smoke(self.root, self.exe.name, '2026.1', 'auto')
@@ -195,6 +205,7 @@ class WindowsSmokeFixtures(unittest.TestCase):
             self.assertEqual(result['portable_settings'], 'passed')
             self.assertEqual(result['terminal'], 'passed')
             self.assertEqual(result['caption_icon']['status'], icon_status)
+            self.assertEqual(result['window_frame']['status'], frame_status)
             self.assertEqual([len(group) for group in result['report_captures']], [1, 2])
 
     def test_terminal_requires_command_output_not_echoed_input(self):
@@ -224,6 +235,65 @@ class WindowsSmokeFixtures(unittest.TestCase):
             self.assertEqual(smoke.runtime_smoke(self.root, self.exe.name, '2026.1', 'auto')['status'], 'not-run')
         finally:
             smoke.desktop_available = original
+
+
+class FrameProbeFixtures(unittest.TestCase):
+    def sample(self, dpi=96, wrong_menu=False, timeout=False):
+        class User:
+            def GetDpiForWindow(inner, hwnd):
+                return dpi
+
+            def GetClientRect(inner, hwnd, result):
+                result._obj.right = 1200 * dpi // 96
+                result._obj.bottom = 800 * dpi // 96
+                return 1
+
+            def GetWindowRect(inner, hwnd, result):
+                result._obj.left = -2000
+                result._obj.top = -100
+                result._obj.right = -2000 + 1216 * dpi // 96
+                result._obj.bottom = -100 + 808 * dpi // 96
+                return 1
+
+            def ClientToScreen(inner, hwnd, result):
+                result._obj.x = -2000 + 8 * dpi // 96
+                result._obj.y = -100
+                return 1
+
+            def IsZoomed(inner, hwnd):
+                return 0
+
+            def SendMessageTimeoutW(inner, hwnd, message, wp, lp, flags, limit, result):
+                self.assertEqual((message, flags, limit), (0x84, 2, 200))
+                x = ctypes.c_int16(lp & 0xffff).value
+                y = ctypes.c_int16((lp >> 16) & 0xffff).value
+                points.append((x, y))
+                result._obj.value = [2 if wrong_menu else 1, 2, 8, 9, 20, 12][len(points) - 1]
+                return not timeout
+
+        points = []
+        result = frame_sample(User(), 123)
+        return result, points
+
+    def test_physical_coordinates_at_100_and_150_percent_on_negative_monitor(self):
+        result, points = self.sample()
+        self.assertEqual(result['status'], 'passed')
+        self.assertEqual(points, [(-1944, -80), (-946, -80), (-907, -80),
+                                  (-861, -80), (-815, -80), (-1392, -99)])
+        result, points = self.sample(144)
+        self.assertEqual(result['window_dpi'], 144)
+        self.assertEqual(result['scale'], 1.5)
+        self.assertEqual(result['status'], 'passed')
+        self.assertEqual(points, [(-1916, -70), (-419, -70), (-360, -70),
+                                  (-292, -70), (-222, -70), (-1088, -99)])
+        self.assertEqual(result['maximized_work_area'], 'not-run')
+
+    def test_wrong_hit_result_is_reported_and_timeout_does_not_pass(self):
+        result, _ = self.sample(wrong_menu=True)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(result['hit_tests'][0]['actual'], 2)
+        with self.assertRaisesRegex(ValueError, 'timed out'):
+            self.sample(timeout=True)
 
 
 if __name__ == '__main__':

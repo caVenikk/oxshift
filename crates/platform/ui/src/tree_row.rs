@@ -77,3 +77,6 @@ impl TreeRow {
             .children(self.place.width_spacer())
     }
 }
+
+#[cfg(test)]
+mod tests;

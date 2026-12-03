@@ -1039,7 +1039,6 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let expanded = place.is_rest();
         let row = self.tree.rows[ix].clone();
         let text = self.row_text(&row);
         let theme = cx.theme();

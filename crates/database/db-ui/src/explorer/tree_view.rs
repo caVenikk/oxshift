@@ -37,10 +37,9 @@ const ICON_X: f32 = 21.0;
 const TEXT_X: f32 = 20.0;
 const TREE_TOP: f32 = 4.0;
 const CHEVRON: f32 = 16.0;
-/// How much of the selection and the hover colour is kept over a coloured
+/// How much of the selection colour is kept over a coloured
 /// row, so that the colour shows through.
 const TINTED_SELECTION_ALPHA: f32 = 0.3;
-const TINTED_HOVER_ALPHA: f32 = 0.5;
 /// Name to its grey detail or count.
 const DETAIL_GAP: f32 = 6.0;
 
@@ -1040,7 +1039,6 @@ impl Explorer {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let expanded = place.is_rest();
         let row = self.tree.rows[ix].clone();
         let text = self.row_text(&row);
         let theme = cx.theme();
@@ -1048,26 +1046,11 @@ impl Explorer {
         let indent = theme.metric(Metric::TreeIndent);
         let left = px(TREE_LEFT) + indent * row.depth as f32;
         let selected = self.tree.selected.as_ref() == Some(&row.key);
-        let mut selection = theme.color(if focused {
-            UiRole::Selection
-        } else {
-            UiRole::SelectionInactive
-        });
-        let mut hover = theme.color(UiRole::Hover);
         let frame = self.row_frame(&row, window, cx);
-        // The pointer's row, also while it is on the rest of the row shown
-        // over the edge.
-        let hovered = !selected && self.expansion.hovered() == Some(&row.key);
-        // A coloured row is painted across the tree's width, square; the
-        // selection and the hover are drawn over it, semi-transparent, so the
-        // colour shows through.
+        // A coloured row stays visible under its translucent selection.
         let tint = self
             .row_color(&row.key)
             .map(|c| super::colors::tint(c, theme.is_dark()));
-        if tint.is_some() {
-            selection.a *= TINTED_SELECTION_ALPHA;
-            hover.a *= TINTED_HOVER_ALPHA;
-        }
         let name_color: Hsla = if text.failed {
             theme.color(UiRole::Danger)
         } else if row.key.node == NodeKey::Status {
@@ -1154,25 +1137,18 @@ impl Explorer {
             .children(retry);
         let click_key = key.clone();
         let menu_key = key.clone();
-        div()
+        ui::tree_row::TreeRow::new(frame, place)
+            .selected(selected)
+            .focused(focused)
+            .selection_opacity(if tint.is_some() {
+                TINTED_SELECTION_ALPHA
+            } else {
+                1.0
+            })
+            .render(cx)
             .id(("db-row", ix))
             .debug_selector(move || selector.clone())
-            .relative()
-            .w_full()
-            .h(row_height)
-            .overflow_hidden()
-            .when_some(tint, |d, color| {
-                d.child(div().absolute().size_full().bg(color))
-            })
-            .when(selected || hovered, |d| {
-                d.child(
-                    frame
-                        .highlight(expanded)
-                        .layer(theme.metric(Metric::CornerRadius))
-                        .bg(if selected { selection } else { hover }),
-                )
-            })
-            .children(place.width_spacer())
+            .when_some(tint, |d, color| d.bg(color))
             .children(guides)
             .children(chevron)
             .children(icon)

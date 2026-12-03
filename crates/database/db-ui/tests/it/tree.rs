@@ -547,3 +547,36 @@ fn set_color_paints_the_rows_and_is_saved_with_the_data_source(cx: &mut TestAppC
         Some("green")
     );
 }
+
+#[gpui::test]
+fn pointer_motion_keeps_the_database_selection_on_its_row(cx: &mut TestAppContext) {
+    let (_dirs, mut h) = with_cache(cx);
+    click_row(&mut h, NAME, 1);
+    h.press("right");
+    wait_for(&mut h, "the cached model", |s| {
+        s["explorer"]["tree"]["data_sources"][NAME]["has_model"] == true
+    });
+    let selection = drawn(&mut h, "tree-selection").unwrap();
+    let other = drawn(&mut h, "database-row:oxshift").unwrap();
+    let area = drawn(&mut h, "database-rows").unwrap();
+    for x in [
+        other.left() + gpui::px(12.0),
+        other.left() + gpui::px(52.0),
+        other.left() + gpui::px(90.0),
+        area.right() - gpui::px(16.0),
+    ] {
+        point_at(&mut h, gpui::point(x, other.center().y));
+        assert_eq!(selected(&mut h).as_deref(), Some(NAME));
+        assert_eq!(drawn(&mut h, "tree-selection"), Some(selection));
+    }
+    point_at(
+        &mut h,
+        gpui::point(area.left() - gpui::px(30.0), area.bottom() + gpui::px(40.0)),
+    );
+    assert_eq!(selected(&mut h).as_deref(), Some(NAME));
+    click_row(&mut h, "oxshift", 1);
+    assert_eq!(selected(&mut h), Some(format!("{NAME}/oxshift")));
+    assert_eq!(drawn(&mut h, "tree-selection").unwrap().top(), other.top());
+    h.press("up");
+    assert_eq!(selected(&mut h).as_deref(), Some(NAME));
+}

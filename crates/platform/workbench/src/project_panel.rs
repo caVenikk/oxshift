@@ -865,22 +865,8 @@ impl ProjectPanel {
         let indent = theme.metric(Metric::TreeIndent);
         let selected = self.selected == Some(id);
         let left = px(TREE_LEFT) + indent * node.depth as f32;
-        let selection = if focused {
-            theme.color(UiRole::Selection)
-        } else {
-            theme.color(UiRole::SelectionInactive)
-        };
-        let hover = theme.color(UiRole::Hover);
-        // Excluded rows get the background of non-project files across the
-        // whole row.
         let text_color = self.row_text_color(node, selected, focused, cx);
-        // A row whose text runs past the selection's right end: its
-        // selection and hover reach the tree's edge.
         let frame = self.row_frame(id, node, window, cx);
-        // The pointer's row, also while it is on the rest of the row shown
-        // over the edge.
-        let hovered = !selected && self.expansion.hovered() == Some(&id);
-        let radius = theme.metric(Metric::CornerRadius);
         let guides = self.guides(cx).and_then(|g| {
             g.row(
                 node.depth,
@@ -905,7 +891,10 @@ impl ProjectPanel {
                 }))
         });
         let label = self.row_label(node, text_color, cx);
-        let row = div()
+        let row = ui::tree_row::TreeRow::new(frame, place)
+            .selected(selected)
+            .focused(focused)
+            .render(cx)
             .id(("row", ix))
             // Tests find a row by its path (no cost in release builds).
             .debug_selector(|| {
@@ -916,29 +905,7 @@ impl ProjectPanel {
                     if expanded { "#rest" } else { "" }
                 )
             })
-            .relative()
-            .w_full()
-            .h(row_height)
-            .overflow_hidden()
             .when_some(non_project, |d, bg| d.bg(bg))
-            .when(selected || hovered, |d| {
-                d.child(
-                    frame
-                        .highlight(expanded)
-                        .layer(radius)
-                        .bg(if selected { selection } else { hover })
-                        .debug_selector(move || {
-                            match (selected, expanded) {
-                                (true, false) => "tree-selection",
-                                (false, false) => "tree-hovered",
-                                (true, true) => "tree-selection-rest",
-                                (false, true) => "tree-hovered-rest",
-                            }
-                            .into()
-                        }),
-                )
-            })
-            .children(place.width_spacer())
             .children(guides)
             .children(chevron)
             .child(

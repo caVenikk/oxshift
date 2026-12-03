@@ -1,0 +1,2 @@
+feature,area,priority,original,clone,notes
+Selection-only tree row backgrounds,editor,should,yes,yes,"Shared ui::tree_row defaults to selection-only highlighting; Project and Database inherit it. Active and inactive selection, excluded backgrounds, database tints and clipped-label continuation are preserved. Other tree renderers have not yet migrated; list and menu hover is independent"

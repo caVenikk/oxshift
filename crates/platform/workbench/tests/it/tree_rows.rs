@@ -273,7 +273,7 @@ fn a_cut_row_reaches_the_edge_and_shows_its_rest_on_hover(cx: &mut TestAppContex
     assert_eq!(selection.right(), area.right() - px(12.0));
 
     // The pointer at the root: its rest shows over the edge, continuing
-    // the row without a seam: it starts where the row's (hover) background
+    // the row without a seam: it starts where the visible row
     // ends, level with the row and as high; its 1 px border runs outside
     // the row above, below and at the right end.
     let root_row = drawn(cx, window, "tree-row:");
@@ -282,9 +282,13 @@ fn a_cut_row_reaches_the_edge_and_shows_its_rest_on_hover(cx: &mut TestAppContex
     assert_eq!(t["expanded_row"], json!(""));
     let rest = drawn(cx, window, "row-expansion");
     let part = drawn(cx, window, "row-expansion-row");
-    let hovered = drawn(cx, window, "tree-hovered");
-    assert_eq!(hovered.right(), area.right() - px(1.0));
-    assert_eq!(part.left(), hovered.right());
+    assert_eq!(part.left(), area.right() - px(1.0));
+    assert!(
+        VisualTestContext::from_window(window.into(), cx)
+            .debug_bounds("tree-hovered")
+            .is_none()
+    );
+    assert_eq!(tree(cx, window)["selected"], json!("src"));
     assert_eq!(part.top(), root_row.top());
     assert_eq!(part.size.height, root_row.size.height);
     assert_eq!(rest.left(), part.left(), "no border where it joins the row");
@@ -445,4 +449,42 @@ fn a_row_wider_than_the_tool_window_scrolls_into_view(cx: &mut TestAppContext) {
     assert_eq!(tree(cx, window)["scroll_left"], json!(0.0));
     let selection = drawn(cx, window, "tree-selection");
     assert_eq!(selection.right(), area.right() - px(1.0));
+}
+
+#[gpui::test]
+fn pointer_motion_keeps_the_project_selection_on_its_row(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = native_path::canonicalize(dir.path()).unwrap();
+    layout(&root);
+    let window = open(cx, &root);
+    click(cx, window, "tree-row:src");
+    let selected = drawn(cx, window, "tree-selection");
+    let other = drawn(cx, window, "tree-row:README.md");
+    let area = drawn(cx, window, "project-rows");
+    for x in [
+        other.left() + px(12.0),
+        other.left() + px(52.0),
+        other.left() + px(90.0),
+        area.right() - px(16.0),
+    ] {
+        mouse_to(cx, window, point(x, other.center().y));
+        assert_eq!(tree(cx, window)["selected"], json!("src"));
+        assert_eq!(drawn(cx, window, "tree-selection"), selected);
+        assert!(
+            VisualTestContext::from_window(window.into(), cx)
+                .debug_bounds("tree-hovered")
+                .is_none()
+        );
+    }
+    mouse_to(
+        cx,
+        window,
+        point(area.right() + px(200.0), area.bottom() + px(40.0)),
+    );
+    assert_eq!(tree(cx, window)["selected"], json!("src"));
+    click(cx, window, "tree-row:README.md");
+    assert_eq!(tree(cx, window)["selected"], json!("README.md"));
+    assert_eq!(drawn(cx, window, "tree-selection").top(), other.top());
+    press(cx, window, "up");
+    assert_eq!(tree(cx, window)["selected"], json!("src"));
 }

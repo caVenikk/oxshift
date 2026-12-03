@@ -7,11 +7,10 @@ use std::{cell::RefCell, rc::Rc};
 #[cfg(windows)]
 use gpui::Bounds;
 use gpui::{
-    AnyElement, App, Context, DismissEvent, Entity, KeyDownEvent, Pixels, Point, Subscription,
-    Window, point, px,
+    AnyElement, App, Context, DismissEvent, Entity, Pixels, Point, Subscription, Window, point, px,
 };
 use serde_json::{Value as Json, json};
-use ui::menu::{ContextMenu, MenuItem};
+use ui::menu::{ContextMenu, MenuItem, RootNavigation};
 
 use super::Workbench;
 use crate::main_menu::{self, MenuSpec, Open};
@@ -25,8 +24,14 @@ pub(crate) fn height() -> Pixels {
 #[derive(Default)]
 pub(super) struct MenuBar {
     #[cfg(windows)]
-    anchors: Rc<RefCell<Vec<(String, Bounds<Pixels>)>>>,
+    anchors: Rc<RefCell<Vec<HeadingAnchor>>>,
     open: Option<OpenMenu>,
+}
+
+#[cfg(windows)]
+struct HeadingAnchor {
+    title: String,
+    bounds: Bounds<Pixels>,
 }
 
 struct OpenMenu {
@@ -34,6 +39,7 @@ struct OpenMenu {
     menu: Entity<ContextMenu>,
     position: Point<Pixels>,
     _subscription: Subscription,
+    _navigation_subscription: Subscription,
 }
 
 impl Workbench {
@@ -94,8 +100,8 @@ impl Workbench {
             .anchors
             .borrow()
             .iter()
-            .find(|(name, _)| name == title || name == "*")
-            .map(|(_, bounds)| point(bounds.left(), bounds.bottom()))
+            .find(|anchor| anchor.title == title || anchor.title == "*")
+            .map(|anchor| point(anchor.bounds.left(), anchor.bounds.bottom()))
             .unwrap_or_else(|| point(px(40.0), px(HEIGHT)));
         #[cfg(not(windows))]
         let position = point(px(40.0), px(HEIGHT));
@@ -112,39 +118,42 @@ impl Workbench {
                 cx.notify();
             }
         });
+        let navigation_subscription = cx.subscribe_in(
+            &menu,
+            window,
+            |this, menu, direction: &RootNavigation, window, cx| {
+                if this
+                    .menu_bar
+                    .open
+                    .as_ref()
+                    .is_some_and(|open| open.menu.entity_id() == menu.entity_id())
+                {
+                    this.navigate_main_menu(*direction, window, cx);
+                }
+            },
+        );
         self.menu_bar.open = Some(OpenMenu {
             title: title.into(),
             menu,
             position,
             _subscription: subscription,
+            _navigation_subscription: navigation_subscription,
         });
         // Keyboard opening starts at the first available row, as does mouse
         // opening; hover can select another row immediately.
         cx.notify();
     }
 
-    pub(super) fn main_menu_key(
+    fn navigate_main_menu(
         &mut self,
-        event: &KeyDownEvent,
+        direction: RootNavigation,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(open) = &self.menu_bar.open else {
             return;
         };
-        let key = event.keystroke.key.as_str();
-        if event.keystroke.modifiers.control
-            || event.keystroke.modifiers.alt
-            || event.keystroke.modifiers.platform
-            || event.keystroke.modifiers.shift
-        {
-            return;
-        }
-        let menu = open.menu.read(cx);
-        if open.title == "*"
-            || !menu.is_root_level()
-            || (key != "left" && (key != "right" || menu.selected_has_submenu()))
-        {
+        if open.title == "*" {
             return;
         }
         let menus = self.window_menus(cx);
@@ -154,7 +163,7 @@ impl Workbench {
         else {
             return;
         };
-        let index = if key == "left" {
+        let index = if matches!(direction, RootNavigation::Previous) {
             (index + menus.len() - 1) % menus.len()
         } else {
             (index + 1) % menus.len()
@@ -165,7 +174,6 @@ impl Workbench {
             }),
             cx,
         );
-        cx.stop_propagation();
     }
 
     pub(super) fn main_menu_popup_json(&self, cx: &App) -> Json {
@@ -313,7 +321,10 @@ impl Workbench {
                     .child(
                         canvas(
                             move |bounds, _, _| {
-                                anchor.borrow_mut().push((anchor_title.clone(), bounds))
+                                anchor.borrow_mut().push(HeadingAnchor {
+                                    title: anchor_title.clone(),
+                                    bounds,
+                                })
                             },
                             |_, _, _, _| {},
                         )

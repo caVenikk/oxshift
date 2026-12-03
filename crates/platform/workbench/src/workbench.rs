@@ -2981,7 +2981,6 @@ impl Render for Workbench {
             })
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::open_main_menu))
-            .capture_key_down(cx.listener(Self::main_menu_key))
             .on_action(crate::simulate::simulate_mouse)
             .on_action(cx.listener(Self::toggle_project))
             .on_action(cx.listener(Self::toggle_run))

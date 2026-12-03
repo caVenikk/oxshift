@@ -381,6 +381,36 @@ fn app_drawn_menu_disabled_rows_and_nested_keyboard_navigation(cx: &mut TestAppC
     h.cx.simulate_keystrokes(h.window.into(), "left");
     h.draw();
     assert_eq!(popup(&mut h)["title"], "Edit");
+    h.invoke("main-menu.open", json!({"menu": "Help"}));
+    h.cx.simulate_keystrokes(h.window.into(), "right");
+    h.draw();
+    assert_eq!(popup(&mut h)["title"], "File");
+    h.cx.simulate_keystrokes(h.window.into(), "left");
+    h.draw();
+    assert_eq!(popup(&mut h)["title"], "Help");
+    h.cx.simulate_keystrokes(h.window.into(), "escape");
+    h.draw();
+    assert!(popup(&mut h).is_null());
+}
+
+#[gpui::test]
+fn compact_main_menu_keeps_horizontal_navigation_inside_its_hierarchy(cx: &mut TestAppContext) {
+    let mut h = open(cx);
+    h.invoke("main-menu.open", json!({"menu": "*"}));
+    h.cx.simulate_keystrokes(h.window.into(), "left");
+    h.draw();
+    assert_eq!(popup(&mut h)["title"], "*");
+    h.cx.simulate_keystrokes(h.window.into(), "right");
+    h.draw();
+    assert_eq!(
+        popup(&mut h)["popup"]["levels"].as_array().unwrap().len(),
+        2
+    );
+    h.cx.simulate_keystrokes(h.window.into(), "left");
+    h.draw();
+    let state = popup(&mut h);
+    assert_eq!(state["title"], "*");
+    assert_eq!(state["popup"]["levels"].as_array().unwrap().len(), 1);
     h.cx.simulate_keystrokes(h.window.into(), "escape");
     h.draw();
     assert!(popup(&mut h).is_null());

@@ -827,6 +827,14 @@ pub struct ChosenEvent(pub Box<dyn Action>);
 /// highlighted theme with it (`QuickChangeLookAndFeel`).
 pub struct HighlightEvent(pub Option<Box<dyn Action>>);
 
+/// A menu bar can switch headings when a horizontal navigation command
+/// reaches the root without opening or closing a submenu.
+#[derive(Clone, Copy)]
+pub enum RootNavigation {
+    Previous,
+    Next,
+}
+
 /// An open context menu or list popup.
 pub struct ContextMenu {
     focus: FocusHandle,
@@ -881,6 +889,7 @@ pub struct ContextMenu {
 impl EventEmitter<DismissEvent> for ContextMenu {}
 impl EventEmitter<ChosenEvent> for ContextMenu {}
 impl EventEmitter<HighlightEvent> for ContextMenu {}
+impl EventEmitter<RootNavigation> for ContextMenu {}
 
 impl Focusable for ContextMenu {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -1020,23 +1029,11 @@ impl ContextMenu {
         self.dismissed
     }
 
-    /// Menu bars switch headings only at the root; nested levels retain
-    /// the ordinary Left/Right submenu navigation.
-    pub fn is_root_level(&self) -> bool {
-        self.selected.len() == 1
-    }
-
     /// Menu-bar keyboard entry selects the first enabled root item before
     /// the first frame; dispatching a key before layout has no focus path yet.
     pub fn select_first(&mut self, cx: &mut Context<Self>) {
         self.selected = vec![self.first_selectable()];
         cx.notify();
-    }
-
-    pub fn selected_has_submenu(&self) -> bool {
-        self.selected[self.innermost()]
-            .and_then(|index| self.level_items(self.innermost()).get(index))
-            .is_some_and(MenuItem::has_submenu)
     }
 
     fn level_items(&self, level: usize) -> &[MenuItem] {
@@ -1448,7 +1445,9 @@ impl ContextMenu {
             self.step(1, cx);
             return;
         }
-        self.open_selected_submenu(cx);
+        if !self.open_selected_submenu(cx) && level == 0 {
+            cx.emit(RootNavigation::Next);
+        }
     }
 
     fn close_submenu(&mut self, _: &CloseSubmenu, _: &mut Window, cx: &mut Context<Self>) {
@@ -1457,6 +1456,8 @@ impl ContextMenu {
             self.unpin_closed();
             self.highlight_changed(cx);
             cx.notify();
+        } else {
+            cx.emit(RootNavigation::Previous);
         }
     }
 

@@ -16,3 +16,4 @@ pub const INFO: AppInfo = AppInfo {
 };
 
 pub const ICON: &[u8] = include_bytes!("../../../../assets/brand/oxshift.svg");
+pub const CAPTION_ICON: &[u8] = include_bytes!("../../../../assets/brand/oxshift-caption.svg");

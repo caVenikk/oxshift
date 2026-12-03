@@ -555,6 +555,39 @@ pub fn build(command: &str, args: &Option<Json>, cx: &App) -> Option<Box<dyn Act
     cx.build_action(command, Some(args)).ok()
 }
 
+/// App-drawn menus share the native menu's model. Evaluate availability
+/// before opening the popup, while the originating editor/tool has focus.
+pub fn popup_rows(rows: &[Row], window: &mut Window, cx: &mut App) -> Vec<ui::menu::MenuItem> {
+    use ui::menu::MenuItem;
+    rows.iter()
+        .filter_map(|row| match row {
+            Row::Command {
+                title,
+                command,
+                args,
+            } => {
+                let mut item = MenuItem::unavailable(title.clone());
+                if let Some(built) = build(command, args, cx)
+                    && let MenuItem::Action {
+                        action, enabled, ..
+                    } = &mut item
+                {
+                    *enabled = window.is_action_available(built.as_ref(), cx)
+                        || cx.is_action_available(built.as_ref());
+                    *action = Some(built);
+                }
+                Some(item)
+            }
+            Row::Separator => Some(MenuItem::separator()),
+            Row::Submenu { title, rows } => Some(MenuItem::submenu(
+                title.clone(),
+                popup_rows(rows, window, cx),
+            )),
+            Row::Services => None,
+        })
+        .collect()
+}
+
 /// The keystroke a native menu shows for `action`: GPUI's choice (the
 /// first binding without a context or with one that holds in an editor,
 /// else the first), and only a single keystroke.
@@ -645,6 +678,8 @@ fn describe_rows(rows: &[Row], depth: usize, out: &mut String, window: &mut Wind
 
 ui::ui_commands! {
     COMMANDS, scope = "Workbench";
+    Open { menu: Option<String> } => "main-menu.open", "Open Main Menu",
+        "Opens a named application menu in the active window (default File; * opens all menus).";
     /// Describe the main menu.
     State => "main-menu.state", "Main Menu State",
         "Returns the main menu as the window shows it while active: `text` has a line per row with its shortcut, `(disabled)` where its command is not available, submenus indented.";

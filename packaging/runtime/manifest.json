@@ -56,7 +56,7 @@
     "crates/platform/ui/Cargo.toml": "8b3c92e15545569c8522539334581ed9f4a2967db5686f143729d97ef5d0e35d",
     "crates/platform/vcs-ui/Cargo.toml": "8018c0be4328560581cf892f41c9a3d28565e85cf56824ebf9ae53aa594ae572",
     "crates/platform/vcs/Cargo.toml": "1f0c7e296ae456eb60e8ba31f32c357d04ddc40adfd9defeda0d8deeaf7482b8",
-    "crates/platform/workbench/Cargo.toml": "f0336308a9c0176d0d657c4c27ee63b19d156bbdd663055965feb0b71e33f942",
+    "crates/platform/workbench/Cargo.toml": "948fa2993fe1d0c8241d1ef7757fe1ca5eca2c072a33db093bbcd66337ce10a1",
     "crates/platform/workbench/tests/fixture-module/Cargo.toml": "daec1af40297e633c882718687148eaf1b01d410951ccb02ed27793b5b2be0dc",
     "crates/python/brand/Cargo.toml": "651ea7cc372c469a6eea8315b0def674195ddb9912da2e93c8d07b0dfc867a87",
     "crates/python/oxshift-cli/Cargo.toml": "3677a5940377ab8a64cda0584967fab48ae31db163209031c11c7cb8acead1e7",

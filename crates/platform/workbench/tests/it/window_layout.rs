@@ -310,16 +310,28 @@ fn the_editor_row_gives_way_first_then_the_bottom_area(cx: &mut TestAppContext) 
     invoke(cx, window, "workbench.toggle-run", json!(null));
     let bottom0 = stored(cx, window, "bottom");
     let toolbar0 = bounds(cx, window, "toolbar").size.height;
+    let caption = VisualTestContext::from_window(window.into(), cx)
+        .debug_bounds("windows-caption")
+        .map_or(0.0, |bounds| x(bounds.size.height));
     let status0 = bounds(cx, window, "status-bar").size.height;
+    let minimum = cx.update(|cx| {
+        workbench::app::window_options(cx, &product())
+            .window_min_size
+            .unwrap()
+            .height
+    });
     let layout = invoke(cx, window, "workbench.layout", json!(null));
     let (min, gap) = (
         layout["min"].as_f64().unwrap() as f32,
         layout["gap"].as_f64().unwrap() as f32,
     );
     let mut frames: Vec<(f32, f32, f32)> = Vec::new();
-    // Down to a pane lower than both minimums (below the window's minimum).
+    // Keep the original available-pane range, including its below-minimum
+    // fallback, on platforms with an extra caption row. Keeping the old
+    // viewport range would instead test smaller content heights, down to
+    // no space for the splitter at all.
     for height in (90..=1100).rev().step_by(5) {
-        let height = height as f32;
+        let height = height as f32 + caption;
         resize(cx, window, 1280.0, height);
         let toolbar = bounds(cx, window, "toolbar");
         let status = bounds(cx, window, "status-bar");
@@ -339,6 +351,12 @@ fn the_editor_row_gives_way_first_then_the_bottom_area(cx: &mut TestAppContext) 
             row > min - EPS && bottom > min - EPS,
             "{height}: {row} {bottom}"
         );
+        if height >= x(minimum) {
+            assert!(
+                run.bottom() <= status.top() + px(EPS),
+                "{height}: content crosses status bar"
+            );
+        }
         if row > min + EPS {
             assert!((bottom - bottom0).abs() < EPS, "{height}: {bottom}");
             assert!((x(run.bottom()) - x(status.top())).abs() < EPS, "{height}");
@@ -357,8 +375,31 @@ fn the_editor_row_gives_way_first_then_the_bottom_area(cx: &mut TestAppContext) 
     let (_, row, bottom) = *frames.last().unwrap();
     assert!((row - min).abs() < EPS && (bottom - min).abs() < EPS);
     assert_eq!(stored(cx, window, "bottom"), bottom0);
+    // The real native minimum must fit both complete islands. One logical
+    // pixel below it is deliberately forced by the headless test: preserve
+    // their minimum sizes instead of silently collapsing the bottom area.
+    for height in [x(minimum), x(minimum) - 1.0] {
+        resize(cx, window, 1280.0, height);
+        let editor = bounds(cx, window, "editor-area");
+        let run = bounds(cx, window, "run-tool-window");
+        let status = bounds(cx, window, "status-bar");
+        assert!(
+            (x(editor.size.height) - min).abs() < EPS,
+            "{height}: {editor:?}"
+        );
+        assert!((x(run.size.height) - min).abs() < EPS, "{height}: {run:?}");
+        assert!(
+            (x(run.top()) - x(editor.bottom()) - gap).abs() < EPS,
+            "{height}"
+        );
+        assert_eq!(bounds(cx, window, "toolbar").size.height, toolbar0);
+        assert_eq!(status.size.height, status0);
+        if height == x(minimum) {
+            assert!((x(run.bottom()) - x(status.top())).abs() < EPS);
+        }
+    }
     // Growing back restores the bottom area's height.
-    resize(cx, window, 1280.0, 1100.0);
+    resize(cx, window, 1280.0, 1100.0 + caption);
     assert!((x(bounds(cx, window, "run-tool-window").size.height) - bottom0).abs() < EPS);
 }
 
@@ -429,9 +470,15 @@ fn the_window_minimum(cx: &mut TestAppContext) {
     let min = min.unwrap();
     assert_eq!(min.width, px(340.0));
     let toolbar = bounds(cx, window, "toolbar").size.height;
+    let caption = VisualTestContext::from_window(window.into(), cx).debug_bounds("windows-caption");
+    assert_eq!(caption.is_some(), cfg!(windows));
+    let caption = caption.map_or(px(0.0), |bounds| bounds.size.height);
     let status = bounds(cx, window, "status-bar").size.height;
     let layout = invoke(cx, window, "workbench.layout", json!(null));
     let island = layout["min"].as_f64().unwrap() as f32;
     let gap = layout["gap"].as_f64().unwrap() as f32;
-    assert_eq!(min.height, toolbar + status + px(2.0 * island + gap));
+    assert_eq!(
+        min.height,
+        caption + toolbar + status + px(2.0 * island + gap)
+    );
 }

@@ -73,6 +73,7 @@ areas! {
     code_insight,
     file_structure,
     window,
+    main_menu,
     run,
     debug,
     vcs_markers,

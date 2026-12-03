@@ -213,6 +213,7 @@ fn the_project_colour_is_the_frame_background_in_the_islands_themes(cx: &mut Tes
     assert_eq!(frame.size.height, gpui::px(300.0));
     assert!(frame.size.width > gpui::px(600.0), "{frame:?}");
     assert!(vcx.debug_bounds("toolbar-project-color").is_none());
+    assert!(vcx.debug_bounds("caption-project-color").is_none());
 
     let mut classic = themes::builtin::dark();
     classic.controls = themes::Controls::Classic;
@@ -224,7 +225,25 @@ fn the_project_colour_is_the_frame_background_in_the_islands_themes(cx: &mut Tes
     let toolbar = vcx
         .debug_bounds("toolbar-project-color")
         .expect("the toolbar's project colour");
-    assert_eq!(toolbar.origin.y, gpui::px(0.0));
+    let toolbar_row = vcx.debug_bounds("toolbar").unwrap();
+    assert_eq!(toolbar.origin.y, toolbar_row.origin.y);
+    assert_eq!(toolbar.size.height, toolbar_row.size.height);
+    if cfg!(windows) {
+        let caption = vcx
+            .debug_bounds("caption-project-color")
+            .expect("caption project colour");
+        let caption_row = vcx.debug_bounds("windows-caption").unwrap();
+        assert_eq!(caption.origin.y, gpui::px(0.0));
+        assert_eq!(caption.size.height, caption_row.size.height);
+        assert_eq!(caption.bottom(), toolbar.origin.y);
+        // Both horizontal bands use the same project centre and width;
+        // their shared boundary has no reset or solid caption strip.
+        assert_eq!(caption.origin.x, toolbar.origin.x);
+        assert_eq!(caption.size.width, toolbar.size.width);
+    } else {
+        assert_eq!(toolbar.origin.y, gpui::px(0.0));
+        assert!(vcx.debug_bounds("caption-project-color").is_none());
+    }
 }
 
 #[gpui::test]

@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use gpui::{Bounds, Pixels, Window};
+use gpui::{Bounds, Pixels, Window, WindowId};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
@@ -16,26 +16,39 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 const SUBCLASS: usize = 0x4f584652;
 
-#[derive(Default)]
 struct Frame {
+    window_id: WindowId,
     regions: Vec<(Bounds<Pixels>, u32)>,
 }
 
 thread_local! {
     static FRAMES: RefCell<HashMap<usize, Frame>> = RefCell::default();
+    static HANDLES: RefCell<HashMap<WindowId, usize>> = RefCell::default();
 }
 
-fn hwnd(window: &Window) -> Option<HWND> {
-    let handle = HasWindowHandle::window_handle(window).ok()?;
-    match handle.as_raw() {
-        RawWindowHandle::Win32(handle) => Some(HWND(handle.hwnd.get() as *mut _)),
-        _ => None,
-    }
+fn cached_hwnd(window: &Window) -> Option<HWND> {
+    let id = window.window_handle().window_id();
+    HANDLES.with_borrow(|handles| handles.get(&id).map(|handle| HWND(*handle as *mut _)))
 }
 
 /// Called once for each real main window, never for a dialog or a popup.
 pub(crate) fn install(window: &Window) {
-    let Some(hwnd) = hwnd(window) else { return };
+    // The existing bootstrap capability is set only by Application::run,
+    // before it opens any main window. init/open_main_window alone do not
+    // grant native access to headless windows.
+    if !crate::shot::native_windows() {
+        return;
+    }
+    // This is the only raw-handle query. TestWindow panics rather than
+    // returning an error, so the launcher capability must precede it.
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return;
+    };
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = HWND(handle.hwnd.get() as *mut _);
+    let window_id = window.window_handle().window_id();
     // SAFETY: this is the UI thread owning the live HWND. The subclass owns
     // no borrowed pointer; its per-window state is removed at WM_NCDESTROY.
     unsafe {
@@ -43,7 +56,16 @@ pub(crate) fn install(window: &Window) {
             return;
         }
         FRAMES.with_borrow_mut(|frames| {
-            frames.insert(hwnd.0 as usize, Frame::default());
+            frames.insert(
+                hwnd.0 as usize,
+                Frame {
+                    window_id,
+                    regions: Vec::new(),
+                },
+            );
+        });
+        HANDLES.with_borrow_mut(|handles| {
+            handles.insert(window_id, hwnd.0 as usize);
         });
         let _ = SetWindowPos(
             hwnd,
@@ -58,7 +80,7 @@ pub(crate) fn install(window: &Window) {
 }
 
 pub(crate) fn begin_frame(window: &Window) {
-    if let Some(hwnd) = hwnd(window) {
+    if let Some(hwnd) = cached_hwnd(window) {
         FRAMES.with_borrow_mut(|frames| {
             if let Some(frame) = frames.get_mut(&(hwnd.0 as usize)) {
                 frame.regions.clear();
@@ -68,7 +90,7 @@ pub(crate) fn begin_frame(window: &Window) {
 }
 
 pub(crate) fn region(window: &Window, bounds: Bounds<Pixels>, hit: u32) {
-    if let Some(hwnd) = hwnd(window) {
+    if let Some(hwnd) = cached_hwnd(window) {
         FRAMES.with_borrow_mut(|frames| {
             if let Some(frame) = frames.get_mut(&(hwnd.0 as usize)) {
                 frame.regions.push((bounds, hit));
@@ -84,7 +106,7 @@ pub(crate) const CLOSE: u32 = HTCLOSE;
 
 pub(crate) fn maximized(window: &Window) -> bool {
     // SAFETY: a handle obtained from this live window.
-    hwnd(window).is_some_and(|hwnd| unsafe { IsZoomed(hwnd).as_bool() })
+    cached_hwnd(window).is_some_and(|hwnd| unsafe { IsZoomed(hwnd).as_bool() })
 }
 
 unsafe extern "system" fn procedure(
@@ -193,9 +215,13 @@ unsafe extern "system" fn procedure(
                 return DefWindowProcW(hwnd, message, wparam, lparam);
             }
             WM_NCDESTROY => {
-                FRAMES.with_borrow_mut(|frames| {
-                    frames.remove(&(hwnd.0 as usize));
-                });
+                if let Some(frame) =
+                    FRAMES.with_borrow_mut(|frames| frames.remove(&(hwnd.0 as usize)))
+                {
+                    HANDLES.with_borrow_mut(|handles| {
+                        handles.remove(&frame.window_id);
+                    });
+                }
                 let _ = RemoveWindowSubclass(hwnd, Some(procedure), SUBCLASS);
             }
             _ => {}

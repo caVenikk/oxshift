@@ -2199,7 +2199,7 @@ impl Workbench {
         ]);
         let groups = [left_group, file_widget.into_iter().collect(), right_group];
         let width = window.viewport_size().width - left;
-        let project_color = self.toolbar_project_color(height, cx);
+        let project_color = self.toolbar_project_color(height, "toolbar-project-color", cx);
         let background = self.frame_part_background(UiRole::Toolbar, cx);
         div()
             .id("toolbar")

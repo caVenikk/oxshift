@@ -266,7 +266,7 @@ impl Workbench {
                 self.frame_part_background(UiRole::Toolbar, cx),
                 |row, background| row.bg(background),
             )
-            .children(self.toolbar_project_color(px(HEIGHT), cx))
+            .children(self.toolbar_project_color(px(HEIGHT), "caption-project-color", cx))
             .child(
                 div()
                     .flex()

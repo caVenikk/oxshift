@@ -429,9 +429,15 @@ fn the_window_minimum(cx: &mut TestAppContext) {
     let min = min.unwrap();
     assert_eq!(min.width, px(340.0));
     let toolbar = bounds(cx, window, "toolbar").size.height;
+    let caption = VisualTestContext::from_window(window.into(), cx).debug_bounds("windows-caption");
+    assert_eq!(caption.is_some(), cfg!(windows));
+    let caption = caption.map_or(px(0.0), |bounds| bounds.size.height);
     let status = bounds(cx, window, "status-bar").size.height;
     let layout = invoke(cx, window, "workbench.layout", json!(null));
     let island = layout["min"].as_f64().unwrap() as f32;
     let gap = layout["gap"].as_f64().unwrap() as f32;
-    assert_eq!(min.height, toolbar + status + px(2.0 * island + gap));
+    assert_eq!(
+        min.height,
+        caption + toolbar + status + px(2.0 * island + gap)
+    );
 }

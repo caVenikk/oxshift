@@ -2,7 +2,10 @@
 //! the system menu. The native frame only knows painted hit-test rectangles.
 
 #[cfg(windows)]
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{OnceCell, RefCell},
+    rc::Rc,
+};
 
 #[cfg(windows)]
 use gpui::Bounds;
@@ -25,6 +28,8 @@ pub(crate) fn height() -> Pixels {
 pub(super) struct MenuBar {
     #[cfg(windows)]
     anchors: Rc<RefCell<Vec<HeadingAnchor>>>,
+    #[cfg(windows)]
+    caption_font: OnceCell<&'static str>,
     open: Option<OpenMenu>,
 }
 
@@ -223,6 +228,10 @@ impl Workbench {
             theme::ThemeExt,
         };
         const BUTTON: f32 = 46.0;
+        let caption_font = *self
+            .menu_bar
+            .caption_font
+            .get_or_init(|| native::caption_font(&cx.text_system().all_font_names()));
         let menus = self.window_menus(cx);
         let theme = cx.theme();
         let measure = crate::main_toolbar::Measure::new(window, theme.ui_family(), theme.ui_size());
@@ -387,37 +396,20 @@ impl Workbench {
             ("caption-maximize", native::MAXIMIZE),
             ("caption-close", native::CLOSE),
         ] {
-            let ink = cx.theme().color(UiRole::Text);
-            let glyph = if hit == native::CLOSE {
-                Icon::new(IconName::CLOSE).size(px(12.0)).into_any_element()
-            } else if hit == native::MINIMIZE {
-                div().w(px(10.0)).h(px(1.0)).bg(ink).into_any_element()
+            // The OS supplies the glyph outlines. Do not synthesize caption
+            // icons from application SVGs or overlapping border rectangles.
+            let pressed = native::pressed(window, hit);
+            let glyph = div()
+                .font_family(caption_font)
+                .font_weight(FontWeight::NORMAL)
+                .text_size(px(10.0))
+                .line_height(px(10.0))
+                .child(native::caption_glyph(hit, native::maximized(window)));
+            let ink = theme.color(if window.is_window_active() {
+                UiRole::Text
             } else {
-                div()
-                    .relative()
-                    .size(px(12.0))
-                    .when(native::maximized(window), |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .right_0()
-                                .size(px(9.0))
-                                .border_1()
-                                .border_color(ink),
-                        )
-                    })
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom_0()
-                            .left_0()
-                            .size(px(9.0))
-                            .border_1()
-                            .border_color(ink),
-                    )
-                    .into_any_element()
-            };
+                UiRole::TextDisabled
+            });
             row = row.child(
                 div()
                     .id(id)
@@ -426,12 +418,22 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .text_color(ink)
+                    .on_mouse_move(cx.listener(|_, _, window, _| window.refresh()))
                     .hover(|style| {
-                        style.bg(if hit == native::CLOSE {
-                            gpui::rgb(0xc42b1c).into()
+                        if hit == native::CLOSE {
+                            style
+                                .bg(gpui::rgb(if pressed { 0xa62317 } else { 0xc42b1c }))
+                                .text_color(gpui::rgb(0xffffff))
                         } else {
-                            cx.theme().color(UiRole::Hover)
-                        })
+                            style.bg(theme.color(UiRole::Hover)).text_color(theme.color(
+                                if pressed {
+                                    UiRole::TextDisabled
+                                } else {
+                                    UiRole::Text
+                                },
+                            ))
+                        }
                     })
                     .flex_none()
                     .w(px(BUTTON))

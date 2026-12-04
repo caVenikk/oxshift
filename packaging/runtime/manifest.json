@@ -3,8 +3,8 @@
   "generator": "cargo-about 0.9.3",
   "inputs": {
     ".gitattributes": "ec0c0dcf35fce1514b781075a446c33a44f32fbdef7695cb5052d2de00346e30",
-    "Cargo.lock": "79ef0e0ae2d6788191f0c1ddc1e11a7a575843d3681578e4ff978d80088a83a4",
-    "Cargo.toml": "3ecc0854540c53d671a9a5e980e20275bde86f94a118af493881352d2820424a",
+    "Cargo.lock": "be1ec9e0b51f1392878c77e0ad1d694936714dc6f9f7d85141a3bfd38b4e60c3",
+    "Cargo.toml": "5f4d1a45859135a4a18fdd5bb98642dc2f85cc1be85e06e9559da28262bf2f7c",
     "crates/database/db-model/Cargo.toml": "3024bf41eaa08beadd656ad08d2899b25be7a077ad2b9993b63f24cb5684d6eb",
     "crates/database/db-session/Cargo.toml": "f87db44dbe9f69e5bfca4f3f4fb3fb6aeae3caf758f07d530a2f4e217ca059a7",
     "crates/database/db-ui/Cargo.toml": "fd5f1f8747f0eef734697b6eeeb68e4353bf9c027f013cb3b37351d0dbc291f3",
@@ -122,6 +122,7 @@
     "packaging/runtime/upstream/xim-parser-0.2.2.txt": "efa1224931b98468f5005f77285457f8d2eab0a77a15941aa10abbab1ae9a74e",
     "packaging/runtime/upstream/zune-inflate-0.2.54.txt": "ab06c4120a17af4c930cde89c9a9087e2b6e8be08ed21652f32d2cbd7d890dc4",
     "scripts/runtime-notices.py": "b44e02d2f5215470ee6b6fde7d931a472132d1aa01389b53500cde61df2392c4",
+    "vendor/gpui/Cargo.toml": "a05b2a6de9a724b0b6391880005807bf64feaab1c5f6a0f1ff6e017c74a06ae8",
     "vendor/oracle-rs/Cargo.toml": "e1bf826e1c8b2d744dc7856ba121c9ece95e9b77b6a3418dff03efeb8dba54ea"
   },
   "packages": [
@@ -1690,7 +1691,7 @@
       "license": "Apache-2.0",
       "name": "gpui",
       "repository": "https://github.com/zed-industries/zed",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "source": null,
       "version": "0.2.2"
     },
     {

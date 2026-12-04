@@ -481,7 +481,38 @@ fn the_wheel_scrolls_the_history_or_sends_arrows(cx: &mut TestAppContext) {
         ],
     );
     wait(cx, &view, "the lines", |s| has_line(s, |l| l == "line299"));
+    let baseline = view.read_with(cx, |v, _| v.geometry().unwrap().clone());
     let at = cell(cx, &view, 1, 1);
+    // Native fractional motion moves text, hit testing and the scrollbar
+    // together, without resizing the emulator or waiting for a full row.
+    let pixels = |cx: &mut VisualTestContext, amount: Pixels, phase| {
+        cx.simulate_event(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), amount)),
+            touch_phase: phase,
+            ..Default::default()
+        });
+        frame(cx);
+    };
+    pixels(cx, baseline.cell.height * 0.25, gpui::TouchPhase::Started);
+    view.read_with(cx, |v, _| {
+        let geometry = v.geometry().unwrap();
+        assert_eq!(v.snapshot().display_offset, 1);
+        assert_eq!(v.snapshot().rows, baseline.rows);
+        assert_eq!(geometry.rows, baseline.rows + 1);
+        assert!(
+            (f32::from(geometry.origin.y - baseline.origin.y + baseline.cell.height * 0.75)).abs()
+                < 0.01
+        );
+        assert!(geometry.scrollbar.unwrap().thumb.top() < baseline.scrollbar.unwrap().thumb.top());
+    });
+    pixels(cx, baseline.cell.height * 0.75, gpui::TouchPhase::Moved);
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.geometry().unwrap().origin.y, baseline.origin.y);
+        assert_eq!(v.geometry().unwrap().rows, baseline.rows);
+    });
+    pixels(cx, -baseline.cell.height, gpui::TouchPhase::Ended);
+    assert_eq!(view.read_with(cx, |v, _| v.snapshot().display_offset), 0);
     let wheel = |cx: &mut VisualTestContext, lines: f32| {
         cx.simulate_event(ScrollWheelEvent {
             position: at,
@@ -505,6 +536,16 @@ fn the_wheel_scrolls_the_history_or_sends_arrows(cx: &mut TestAppContext) {
     wait(cx, &view, "an arrow key", |s| {
         has_line(s, |l| l.contains("^[[A"))
     });
+    // A deliberate wheel command is never replayed by the history animator.
+    // Queue an echo marker after the complete animation interval to observe
+    // all earlier protocol input without relying on a quiet-time assertion.
+    cx.executor().advance_clock(Duration::from_millis(250));
+    frame(cx);
+    view.update(cx, |v, cx| v.type_text("wheel-check\r", cx));
+    let state = wait(cx, &view, "the wheel marker", |s| {
+        has_line(s, |l| l.contains("wheel-check"))
+    });
+    assert!(!has_line(&state, |l| l.contains("^[[A^[[A")));
 }
 
 #[gpui::test]

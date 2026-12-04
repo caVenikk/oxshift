@@ -253,9 +253,22 @@ pub fn plan(
     options: PlanOptions<'_>,
     fits: &mut dyn FnMut(char) -> bool,
 ) -> GridPlan {
+    plan_scrolled(snapshot, colors, resolver, options, fits, false)
+}
+
+/// Adds the snapshot's bottom overscan row only while it is partially visible.
+pub(crate) fn plan_scrolled(
+    snapshot: &Snapshot,
+    colors: &TerminalColors,
+    resolver: &mut Resolver,
+    options: PlanOptions<'_>,
+    fits: &mut dyn FnMut(char) -> bool,
+    overscan: bool,
+) -> GridPlan {
     let mut out = GridPlan::default();
+    let rows = snapshot.rows + if overscan { snapshot.overscan_rows } else { 0 };
     let columns = snapshot.columns;
-    if columns == 0 || snapshot.cells.len() < columns * snapshot.rows {
+    if columns == 0 || snapshot.cells.len() < columns * rows {
         return out;
     }
     let mut matches: Vec<Range<usize>> = Vec::new();
@@ -265,12 +278,15 @@ pub fn plan(
         next: 0,
     };
     let mut last_look: Option<((Color, Color, CellFlags, bool), CellLook)> = None;
-    for line in 0..snapshot.rows {
+    for line in 0..rows {
         let row = snapshot.row(line);
-        let selected = snapshot
-            .selection
-            .as_ref()
-            .and_then(|s| span_columns(s, line, columns));
+        let selected = (if overscan {
+            &snapshot.overscan_selection
+        } else {
+            &snapshot.selection
+        })
+        .as_ref()
+        .and_then(|s| span_columns(s, line, columns));
         let current = snapshot
             .current_match
             .as_ref()
@@ -392,7 +408,7 @@ pub fn plan(
         }
         b.finish();
     }
-    out.cursor = cursor_plan(snapshot, colors, resolver, options);
+    out.cursor = cursor_plan(snapshot, colors, resolver, options, overscan);
     out
 }
 
@@ -436,8 +452,13 @@ fn cursor_plan(
     colors: &TerminalColors,
     resolver: &mut Resolver,
     options: PlanOptions<'_>,
+    overscan: bool,
 ) -> Option<CursorPlan> {
-    let cursor = snapshot.cursor?;
+    let cursor = if overscan {
+        snapshot.overscan_cursor
+    } else {
+        snapshot.cursor
+    }?;
     if cursor.shape == CursorShape::Hidden || !snapshot.modes.show_cursor {
         return None;
     }
@@ -445,7 +466,9 @@ fn cursor_plan(
         return None;
     }
     let Point { line, column } = cursor.point;
-    if line >= snapshot.rows || column >= snapshot.columns {
+    if line >= snapshot.rows + if overscan { snapshot.overscan_rows } else { 0 }
+        || column >= snapshot.columns
+    {
         return None;
     }
     let cell = snapshot.cell(cursor.point);
@@ -548,6 +571,37 @@ mod tests {
         plan(s, &colors(), &mut Resolver::default(), opts(), &mut |c| {
             c != '\u{f115}'
         })
+    }
+
+    #[test]
+    fn fractional_history_paints_bottom_row_selection_and_cursor_only_when_needed() {
+        let mut s = snap(4, &["top", "tail"]);
+        s.rows = 1;
+        s.overscan_rows = 1;
+        s.overscan_cursor = Some(Cursor {
+            point: Point::new(1, 2),
+            shape: CursorShape::Block,
+            blinking: false,
+        });
+        s.overscan_selection = Some(terminal::Span {
+            start: Point::new(1, 0),
+            end: Point::new(1, 1),
+            block: false,
+        });
+        let ordinary = run_plan(&s);
+        assert_eq!(ordinary.runs.len(), 1);
+        assert!(ordinary.cursor.is_none());
+        let fractional = plan_scrolled(
+            &s,
+            &colors(),
+            &mut Resolver::default(),
+            opts(),
+            &mut |_| true,
+            true,
+        );
+        assert!(fractional.runs.iter().any(|run| run.line == 1));
+        assert!(fractional.cursor.is_some());
+        assert!(fractional.backgrounds.iter().any(|quad| quad.line == 1));
     }
 
     #[test]

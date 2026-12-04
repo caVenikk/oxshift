@@ -343,6 +343,7 @@ fn middle_click_closes_only_the_pointed_tab_and_preserves_focus(cx: &mut TestApp
     // Wheel motion is a separate event and must not close a tab.
     let at = bounds(&mut h, "tab-1").center();
     VisualTestContext::from_window(h.window.into(), h.cx).simulate_event(gpui::ScrollWheelEvent {
+        is_momentum: false,
         position: at,
         delta: gpui::ScrollDelta::Lines(gpui::point(0.0, -1.0)),
         modifiers: Modifiers::none(),

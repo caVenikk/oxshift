@@ -423,6 +423,7 @@ fn a_cut_row_shows_its_rest_and_the_tree_scrolls_sideways(cx: &mut TestAppContex
     let main: gpui::AnyWindowHandle = h.window.into();
     for _ in 0..3 {
         gpui::VisualTestContext::from_window(main, h.cx).simulate_event(gpui::ScrollWheelEvent {
+            is_momentum: false,
             position: area.center(),
             delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(-2000.0), gpui::px(0.0))),
             modifiers: gpui::Modifiers::none(),

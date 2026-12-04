@@ -176,3 +176,4 @@ opt-level = 2
 # Our copy of oracle-rs with fixes (notices/db-oracle-rs-vendored.md).
 [patch.crates-io]
 oracle-rs = { path = "vendor/oracle-rs" }
+gpui = { path = "vendor/gpui" }

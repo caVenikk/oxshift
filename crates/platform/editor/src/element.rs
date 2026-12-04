@@ -2362,7 +2362,25 @@ impl Element for EditorElement {
                     return;
                 }
                 let delta = e.delta.pixel_delta(lh);
-                editor.update(cx, |ed, cx| ed.scroll_by(point(-delta.x, -delta.y), cx));
+                let editor = editor.clone();
+                let mut expected = editor.read(cx).scroll;
+                window.animate_scroll(
+                    gpui::ScrollAnimationKey::Entity(editor.entity_id()),
+                    e.delta,
+                    point(-delta.x, -delta.y),
+                    cx,
+                    move |delta, _, cx| {
+                        editor.update(cx, |ed, cx| {
+                            if ed.scroll != expected {
+                                return false;
+                            }
+                            ed.scroll_by(delta, cx);
+                            let moved = expected != ed.scroll;
+                            expected = ed.scroll;
+                            moved
+                        })
+                    },
+                );
                 cx.stop_propagation();
             });
         }

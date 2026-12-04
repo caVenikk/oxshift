@@ -143,7 +143,7 @@ pub fn logical_lines(snapshot: &Snapshot) -> Vec<LogicalLine> {
             *current = LogicalLine::default();
         }
     };
-    for line in 0..snapshot.rows {
+    for line in 0..snapshot.rows + snapshot.overscan_rows {
         let row = snapshot.row(line);
         let mut column = 0;
         while column < row.len() {
@@ -513,6 +513,18 @@ mod tests {
                 (text, l.describe())
             })
             .collect()
+    }
+
+    #[test]
+    fn links_include_the_partly_visible_bottom_history_row() {
+        let mut s = snapshot(&["previous", "https://example.com"], 24);
+        s.rows = 1;
+        s.overscan_rows = 1;
+        let lines = logical_lines(&s);
+        let result = scan(&s, &lines, &HashMap::new(), false);
+        assert_eq!(result.links.len(), 1);
+        assert!(result.links[0].contains(Point::new(1, 5)));
+        assert!(!result.links[0].contains(Point::new(0, 5)));
     }
 
     #[test]

@@ -237,6 +237,7 @@ enum CursorPaint {
 }
 
 pub struct Frame {
+    content_bounds: Bounds<Pixels>,
     hitbox: Hitbox,
     background: Hsla,
     quads: Vec<(Bounds<Pixels>, Hsla)>,
@@ -438,7 +439,12 @@ impl Element for TerminalElement {
                 view.prepare(grid, &base_colors, cx);
                 // The screen may have switched with this snapshot.
                 let alternate = view.snapshot.modes.alt_screen;
-                let (_, origin) = grid_layout(bounds, metrics.cell, alternate);
+                let (_, mut origin) = grid_layout(bounds, metrics.cell, alternate);
+                let translation = view
+                    .history_scroll
+                    .translation(f32::from(metrics.cell.height));
+                let overscan = translation != 0. && view.snapshot.overscan_rows != 0;
+                origin.y += px(translation);
                 let colors = base_colors.with_overrides(&view.snapshot.color_overrides);
                 let key = (metrics.font.family.clone(), metrics.font_size);
                 if view.fits_font.as_ref() != Some(&key) {
@@ -460,12 +466,13 @@ impl Element for TerminalElement {
                     blink_on: view.blink_on,
                     underlines: &underlines,
                 };
-                let plan = plan::plan(
+                let plan = plan::plan_scrolled(
                     &view.snapshot,
                     &colors,
                     &mut view.resolver,
                     options,
                     &mut fits,
+                    overscan,
                 );
                 let snapshot = &view.snapshot;
                 let scrollbar =
@@ -478,8 +485,9 @@ impl Element for TerminalElement {
                         let height = (track.size.height * (snapshot.rows as f32 / total))
                             .max(px(MIN_THUMB))
                             .min(track.size.height);
-                        let ratio =
-                            1.0 - snapshot.display_offset as f32 / snapshot.history_size as f32;
+                        let ratio = 1.0
+                            - view.history_scroll.position(snapshot.display_offset)
+                                / snapshot.history_size as f32;
                         let top = track.top() + (track.size.height - height) * ratio;
                         ScrollbarGeometry {
                             track,
@@ -497,7 +505,7 @@ impl Element for TerminalElement {
                     origin,
                     cell: metrics.cell,
                     columns: snapshot.columns,
-                    rows: snapshot.rows,
+                    rows: snapshot.rows + if overscan { snapshot.overscan_rows } else { 0 },
                     scrollbar,
                     layout: Rc::new(layout),
                 };
@@ -592,7 +600,15 @@ impl Element for TerminalElement {
                 }
             }
         }
+        let view = self.view.read(cx);
+        let content_bounds = scroll_content_bounds(
+            bounds,
+            view.snapshot.modes.alt_screen,
+            view.history_scroll
+                .translation(f32::from(metrics.cell.height)),
+        );
         Frame {
+            content_bounds,
             hitbox,
             background: hsla(colors.background),
             quads,
@@ -634,40 +650,44 @@ impl Element for TerminalElement {
 
         let lh = frame.line_height;
         window.paint_quad(fill(bounds, frame.background));
-        window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
-            for (b, color) in &frame.quads {
-                window.paint_quad(fill(*b, *color));
-            }
-            for (b, color, radius) in &frame.decor {
-                window.paint_quad(fill(*b, *color).corner_radii(*radius));
-            }
-            for t in &frame.texts {
-                let _ = t.shaped.paint(t.origin, lh, window, cx);
-            }
-            match &frame.cursor {
-                Some(CursorPaint::Fill(b, color)) => window.paint_quad(fill(*b, *color)),
-                Some(CursorPaint::Outline(b, color)) => {
-                    window.paint_quad(outline(*b, *color, gpui::BorderStyle::Solid))
+        window.with_content_mask(
+            Some(gpui::ContentMask {
+                bounds: frame.content_bounds,
+            }),
+            |window| {
+                for (b, color) in &frame.quads {
+                    window.paint_quad(fill(*b, *color));
                 }
-                None => {}
-            }
-            if let Some(t) = &frame.cursor_text {
-                let _ = t.shaped.paint(t.origin, lh, window, cx);
-            }
-            if let Some((back, color, t)) = &frame.marked {
-                window.paint_quad(fill(*back, *color));
-                let _ = t.shaped.paint(t.origin, lh, window, cx);
-            }
-            if let Some((bar, color, hover)) = &frame.scrollbar {
-                let hovered = frame.hitbox.is_hovered(window)
-                    && window.mouse_position().x >= bar.track.left();
-                window.paint_quad(
-                    fill(bar.thumb, if hovered { *hover } else { *color })
-                        .corner_radii(bar.thumb.size.width / 2.0),
-                );
-            }
-        });
-
+                for (b, color, radius) in &frame.decor {
+                    window.paint_quad(fill(*b, *color).corner_radii(*radius));
+                }
+                for t in &frame.texts {
+                    let _ = t.shaped.paint(t.origin, lh, window, cx);
+                }
+                match &frame.cursor {
+                    Some(CursorPaint::Fill(b, color)) => window.paint_quad(fill(*b, *color)),
+                    Some(CursorPaint::Outline(b, color)) => {
+                        window.paint_quad(outline(*b, *color, gpui::BorderStyle::Solid))
+                    }
+                    None => {}
+                }
+                if let Some(t) = &frame.cursor_text {
+                    let _ = t.shaped.paint(t.origin, lh, window, cx);
+                }
+                if let Some((back, color, t)) = &frame.marked {
+                    window.paint_quad(fill(*back, *color));
+                    let _ = t.shaped.paint(t.origin, lh, window, cx);
+                }
+            },
+        );
+        if let Some((bar, color, hover)) = &frame.scrollbar {
+            let hovered =
+                frame.hitbox.is_hovered(window) && window.mouse_position().x >= bar.track.left();
+            window.paint_quad(
+                fill(bar.thumb, if hovered { *hover } else { *color })
+                    .corner_radii(bar.thumb.size.width / 2.0),
+            );
+        }
         let view = self.view.clone();
         let hitbox = frame.hitbox.clone();
         window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
@@ -698,15 +718,42 @@ impl Element for TerminalElement {
             if !phase.bubble() || !hitbox.should_handle_scroll(window) {
                 return;
             }
-            view.update(cx, |v, cx| v.scroll_wheel(e, cx));
+            view.update(cx, |v, cx| v.animated_scroll_wheel(e, window, cx));
             cx.stop_propagation();
         });
+    }
+}
+
+// Keep the ordinary frame's decoration area; only fractional history needs
+// clipping at the grid edges to hide the extra partially visible row.
+fn scroll_content_bounds(
+    bounds: Bounds<Pixels>,
+    alternate: bool,
+    translation: f32,
+) -> Bounds<Pixels> {
+    if alternate || translation == 0. {
+        bounds
+    } else {
+        Bounds::from_corners(
+            point(bounds.left(), bounds.top() + px(TOP_INSET)),
+            point(bounds.right(), bounds.bottom() - px(BOTTOM_INSET)),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordinary_frames_retain_decoration_bounds_and_fractional_history_clips() {
+        let bounds = Bounds::new(point(px(10.), px(20.)), size(px(400.), px(300.)));
+        assert_eq!(scroll_content_bounds(bounds, false, 0.), bounds);
+        assert_eq!(scroll_content_bounds(bounds, true, -5.), bounds);
+        let fractional = scroll_content_bounds(bounds, false, -5.);
+        assert_eq!(fractional.top(), bounds.top() + px(TOP_INSET));
+        assert_eq!(fractional.bottom(), bounds.bottom() - px(BOTTOM_INSET));
+    }
 
     #[test]
     fn grid_layout_keeps_the_insets() {

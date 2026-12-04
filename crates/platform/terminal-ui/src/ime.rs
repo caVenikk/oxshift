@@ -93,7 +93,12 @@ impl EntityInputHandler for SessionView {
         // The composition starts at the cursor; the candidate window goes
         // below the character the range starts at.
         let geometry = self.geometry.as_ref()?;
-        let cursor = self.snapshot.cursor?.point;
+        let cursor = if geometry.rows > self.snapshot.rows {
+            self.snapshot.overscan_cursor
+        } else {
+            self.snapshot.cursor
+        }?
+        .point;
         let x =
             geometry.origin.x + geometry.cell.width * (cursor.column + range_utf16.start) as f32;
         let y = geometry.top_of(cursor.line);

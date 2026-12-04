@@ -512,12 +512,16 @@ impl H<'_> {
             .expect("the results are drawn");
         VisualTestContext::from_window(self.window.into(), self.cx).simulate_event(
             ScrollWheelEvent {
+                is_momentum: false,
                 position: bounds.center(),
                 delta,
                 modifiers: Modifiers::none(),
                 touch_phase: TouchPhase::Moved,
             },
         );
+        self.cx
+            .executor()
+            .advance_clock(std::time::Duration::from_millis(200));
         for _ in 0..4 {
             self.draw();
         }

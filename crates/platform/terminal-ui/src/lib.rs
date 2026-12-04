@@ -30,6 +30,7 @@ pub mod keys;
 mod link_ui;
 pub mod links;
 pub mod plan;
+mod scroll;
 pub mod tool_window;
 mod view;
 

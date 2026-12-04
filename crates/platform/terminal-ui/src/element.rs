@@ -600,15 +600,13 @@ impl Element for TerminalElement {
                 }
             }
         }
-        let alternate = self.view.read(cx).snapshot.modes.alt_screen;
-        let content_bounds = if alternate {
-            bounds
-        } else {
-            Bounds::from_corners(
-                point(bounds.left(), bounds.top() + px(TOP_INSET)),
-                point(bounds.right(), bounds.bottom() - px(BOTTOM_INSET)),
-            )
-        };
+        let view = self.view.read(cx);
+        let content_bounds = scroll_content_bounds(
+            bounds,
+            view.snapshot.modes.alt_screen,
+            view.history_scroll
+                .translation(f32::from(metrics.cell.height)),
+        );
         Frame {
             content_bounds,
             hitbox,
@@ -726,9 +724,36 @@ impl Element for TerminalElement {
     }
 }
 
+// Keep the ordinary frame's decoration area; only fractional history needs
+// clipping at the grid edges to hide the extra partially visible row.
+fn scroll_content_bounds(
+    bounds: Bounds<Pixels>,
+    alternate: bool,
+    translation: f32,
+) -> Bounds<Pixels> {
+    if alternate || translation == 0. {
+        bounds
+    } else {
+        Bounds::from_corners(
+            point(bounds.left(), bounds.top() + px(TOP_INSET)),
+            point(bounds.right(), bounds.bottom() - px(BOTTOM_INSET)),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordinary_frames_retain_decoration_bounds_and_fractional_history_clips() {
+        let bounds = Bounds::new(point(px(10.), px(20.)), size(px(400.), px(300.)));
+        assert_eq!(scroll_content_bounds(bounds, false, 0.), bounds);
+        assert_eq!(scroll_content_bounds(bounds, true, -5.), bounds);
+        let fractional = scroll_content_bounds(bounds, false, -5.);
+        assert_eq!(fractional.top(), bounds.top() + px(TOP_INSET));
+        assert_eq!(fractional.bottom(), bounds.bottom() - px(BOTTOM_INSET));
+    }
 
     #[test]
     fn grid_layout_keeps_the_insets() {

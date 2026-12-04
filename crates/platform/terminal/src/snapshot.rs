@@ -699,7 +699,7 @@ mod tests {
         use alacritty_terminal::term::Config;
         let size = crate::TerminalSize::new(4, 3);
         let mut term = Term::new(Config::default(), &size, VoidListener);
-        let mut parser = ansi::Processor::new();
+        let mut parser: ansi::Processor = ansi::Processor::new();
         parser.advance(&mut term, b"a\r\nb\r\nc\r\nd");
         term.scroll_display(alacritty_terminal::grid::Scroll::Delta(1));
         let mut snap = Snapshot::default();

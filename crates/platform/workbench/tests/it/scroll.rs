@@ -105,11 +105,16 @@ fn wheel(
     phase: TouchPhase,
 ) {
     VisualTestContext::from_window(window.into(), cx).simulate_event(ScrollWheelEvent {
+        is_momentum: false,
         position: at,
         delta,
         modifiers: Modifiers::none(),
         touch_phase: phase,
     });
+    if matches!(delta, ScrollDelta::Lines(_)) {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(200));
+    }
     draw(cx, window);
 }
 

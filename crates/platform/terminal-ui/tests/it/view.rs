@@ -505,6 +505,16 @@ fn the_wheel_scrolls_the_history_or_sends_arrows(cx: &mut TestAppContext) {
     wait(cx, &view, "an arrow key", |s| {
         has_line(s, |l| l.contains("^[[A"))
     });
+    // A deliberate wheel command is never replayed by the history animator.
+    // Queue an echo marker after the complete animation interval to observe
+    // all earlier protocol input without relying on a quiet-time assertion.
+    cx.executor().advance_clock(Duration::from_millis(250));
+    frame(cx);
+    view.update(cx, |v, cx| v.type_text("wheel-check\r", cx));
+    let state = wait(cx, &view, "the wheel marker", |s| {
+        has_line(s, |l| l.contains("wheel-check"))
+    });
+    assert!(!has_line(&state, |l| l.contains("^[[A^[[A")));
 }
 
 #[gpui::test]

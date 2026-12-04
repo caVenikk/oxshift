@@ -49,3 +49,9 @@ pub fn init(cx: &mut gpui::App, kind: themes::ThemeKind) {
 pub struct DraggedFiles {
     pub paths: Vec<std::path::PathBuf>,
 }
+
+#[cfg(test)]
+mod scroll_animation_tests;
+
+#[cfg(test)]
+mod native_scroll_tests;

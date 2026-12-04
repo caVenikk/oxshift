@@ -404,6 +404,7 @@ fn mouse_clicks_drags_and_scrolls(cx: &mut TestAppContext) {
     // A trackpad scrolls by pixels.
     let at = t.at(5, 2);
     t.cx.simulate_event(ScrollWheelEvent {
+        is_momentum: false,
         position: at,
         delta: ScrollDelta::Pixels(point(px(0.0), px(-37.0))),
         modifiers: Modifiers::none(),

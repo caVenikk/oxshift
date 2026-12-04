@@ -631,20 +631,49 @@ impl TableGrid {
                     cx.notify();
                 }
             }))
-            .on_scroll_wheel(cx.listener(|g, e: &ScrollWheelEvent, _, cx| {
+            .on_scroll_wheel(cx.listener(|g, e: &ScrollWheelEvent, window, cx| {
                 let line = g.body.row_height();
                 let mut delta = e.delta.pixel_delta(line);
                 if e.modifiers.shift && delta.x == px(0.0) {
                     delta = point(delta.y, px(0.0));
                 }
-                let scroll = g
-                    .body
-                    .clamp(point(g.scroll.x - delta.x, g.scroll.y - delta.y));
-                if scroll != g.scroll {
-                    g.scroll = scroll;
-                    g.hover = None;
-                    cx.notify();
+                if matches!(e.delta, gpui::ScrollDelta::Pixels(_)) {
+                    let scroll = g
+                        .body
+                        .clamp(point(g.scroll.x - delta.x, g.scroll.y - delta.y));
+                    if scroll != g.scroll {
+                        g.scroll = scroll;
+                        g.hover = None;
+                        cx.notify();
+                    }
+                    return;
                 }
+                let entity = cx.entity();
+                let mut expected = g.scroll;
+                window.animate_scroll(
+                    gpui::ScrollAnimationKey::Entity(entity.entity_id()),
+                    e.delta,
+                    delta,
+                    cx,
+                    move |delta, _, cx| {
+                        entity.update(cx, |g, cx| {
+                            if g.scroll != expected {
+                                return false;
+                            }
+                            let scroll = g
+                                .body
+                                .clamp(point(g.scroll.x - delta.x, g.scroll.y - delta.y));
+                            if scroll != g.scroll {
+                                g.scroll = scroll;
+                                g.hover = None;
+                                cx.notify();
+                            }
+                            let moved = expected != g.scroll;
+                            expected = g.scroll;
+                            moved
+                        })
+                    },
+                );
             }))
             .children(paint.map(|p| {
                 canvas(

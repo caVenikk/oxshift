@@ -261,11 +261,14 @@ fn mouse_selects_and_scrolls(cx: &mut TestAppContext) {
     assert_eq!(s, start..start + 4);
     // Scrolling the wheel moves the view, not the caret.
     cx.simulate_event(ScrollWheelEvent {
+        is_momentum: false,
         position: at(5, 2),
         delta: ScrollDelta::Lines(point(0.0, -10.0)),
         modifiers: Modifiers::none(),
         touch_phase: TouchPhase::Moved,
     });
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(200));
     draw(cx);
     let top = editor.read_with(cx, |e, _| e.scroll_top());
     assert_eq!(top, lh * 10.0);
@@ -393,6 +396,7 @@ fn swipe_left(cx: &mut VisualTestContext, editor: &Entity<Editor>, pixels: f32) 
     let (origin, lh, _) = editor.read_with(cx, |e, _| e.text_geometry().unwrap());
     let middle = cx.update(|window, _| window.bounds().center().x);
     cx.simulate_event(ScrollWheelEvent {
+        is_momentum: false,
         position: point(middle, origin.y + lh / 2.0),
         delta: ScrollDelta::Pixels(point(px(-pixels), px(0.0))),
         modifiers: Modifiers::none(),
@@ -456,4 +460,47 @@ fn the_limit_follows_edits_of_the_longest_line(cx: &mut TestAppContext) {
     swipe_left(cx, &editor, 100_000.0);
     let short = editor.read_with(cx, |e, _| e.scroll_left());
     assert!(short < long, "{short:?} {long:?}");
+}
+
+#[gpui::test]
+fn wheel_eases_but_native_momentum_is_applied_once(cx: &mut TestAppContext) {
+    let (editor, cx) = open(cx, &"long line of text\n".repeat(300));
+    let (origin, lh, cw) = editor.read_with(cx, |e, _| e.text_geometry().unwrap());
+    let at = gpui::point(origin.x + cw, origin.y + lh);
+    cx.simulate_event(ScrollWheelEvent {
+        is_momentum: false,
+        position: at,
+        delta: ScrollDelta::Lines(gpui::point(0., -3.)),
+        touch_phase: TouchPhase::Moved,
+        modifiers: Modifiers::none(),
+    });
+    assert_eq!(editor.read_with(cx, |e, _| e.scroll_top()), px(0.));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(10));
+    draw(cx);
+    let middle = editor.read_with(cx, |e, _| e.scroll_top());
+    assert!(middle > px(0.) && middle < lh * 3.);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(190));
+    draw(cx);
+    assert_eq!(editor.read_with(cx, |e, _| e.scroll_top()), lh * 3.);
+    for (phase, y) in [
+        (TouchPhase::Started, -2.),
+        (TouchPhase::Ended, 0.),
+        (TouchPhase::Moved, -3.25),
+    ] {
+        cx.simulate_event(ScrollWheelEvent {
+            is_momentum: matches!(phase, TouchPhase::Moved),
+            position: at,
+            delta: ScrollDelta::Pixels(gpui::point(px(0.), px(y))),
+            touch_phase: phase,
+            modifiers: Modifiers::none(),
+        });
+    }
+    let after = editor.read_with(cx, |e, _| e.scroll_top());
+    assert_eq!(after, lh * 3. + px(5.25));
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(500));
+    draw(cx);
+    assert_eq!(editor.read_with(cx, |e, _| e.scroll_top()), after);
 }

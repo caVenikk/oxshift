@@ -698,7 +698,7 @@ impl Element for TerminalElement {
             if !phase.bubble() || !hitbox.should_handle_scroll(window) {
                 return;
             }
-            view.update(cx, |v, cx| v.scroll_wheel(e, cx));
+            view.update(cx, |v, cx| v.animated_scroll_wheel(e, window, cx));
             cx.stop_propagation();
         });
     }

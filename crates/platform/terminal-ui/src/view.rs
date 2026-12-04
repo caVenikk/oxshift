@@ -1121,6 +1121,64 @@ impl SessionView {
         self.last_motion = None;
     }
 
+    /// Smooth history only; terminal protocols receive the original event once.
+    pub(crate) fn animated_scroll_wheel(
+        &mut self,
+        event: &ScrollWheelEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.snapshot.modes.alt_screen
+            || self.reports_mouse(&event.modifiers)
+            || matches!(event.delta, gpui::ScrollDelta::Pixels(_))
+        {
+            window.cancel_scroll_animations();
+            self.scroll_wheel(event, cx);
+            return;
+        }
+        self.hide_hint(cx);
+        let Some(geometry) = self.geometry.as_ref() else {
+            return;
+        };
+        let line_height = geometry.cell.height;
+        let delta = event.delta.pixel_delta(line_height);
+        let view = cx.entity();
+        let modifiers = event.modifiers;
+        window.animate_scroll(
+            gpui::ScrollAnimationKey::Entity(view.entity_id()),
+            event.delta,
+            delta,
+            cx,
+            move |delta, _, cx| {
+                view.update(cx, |view, cx| {
+                    if view.snapshot.modes.alt_screen || view.reports_mouse(&modifiers) {
+                        return false;
+                    }
+                    let Some(session) = view.session.as_ref() else {
+                        return false;
+                    };
+                    if (delta.y < px(0.) && view.snapshot.display_offset == 0)
+                        || (delta.y > px(0.)
+                            && view.snapshot.display_offset >= view.snapshot.history_size)
+                    {
+                        view.wheel_remainder = 0.;
+                        return false;
+                    }
+                    view.wheel_remainder += f32::from(delta.y);
+                    let rows = view.wheel_remainder / f32::from(line_height);
+                    // A final easing fragment must not strand a whole row due to f32 error.
+                    let lines = (rows + rows.signum() * 0.00001).trunc() as i32;
+                    if lines != 0 {
+                        view.wheel_remainder -= lines as f32 * f32::from(line_height);
+                        session.scroll(Scroll::Lines(lines));
+                        view.show_now(cx);
+                    }
+                    true
+                })
+            },
+        );
+    }
+
     /// The wheel over the view: reported to the program, arrow keys on the
     /// alternate screen, or the history scrolled.
     pub fn scroll_wheel(&mut self, e: &ScrollWheelEvent, cx: &mut Context<Self>) {

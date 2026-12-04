@@ -407,6 +407,7 @@ fn the_rest_of_a_row_stays_under_the_pointer_and_takes_the_rows_clicks(cx: &mut 
 /// A swipe sideways at `at`, `dx` px (negative: the content moves left).
 fn swipe(cx: &mut TestAppContext, window: WindowHandle<Workbench>, at: Point<Pixels>, dx: f32) {
     VisualTestContext::from_window(window.into(), cx).simulate_event(gpui::ScrollWheelEvent {
+        is_momentum: false,
         position: at,
         delta: gpui::ScrollDelta::Pixels(point(px(dx), px(0.0))),
         modifiers: Modifiers::none(),

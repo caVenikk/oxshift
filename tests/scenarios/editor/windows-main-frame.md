@@ -37,3 +37,31 @@ navigation, focus restoration, menu-bar mouse switching and narrow geometry.
 The packaged read-only Win32 probe covers actual HWND style and hit-test results.
 Neither establishes visual parity, physical dragging, Snap flyout behavior or
 mixed-monitor scaling; record these separately during Windows acceptance.
+
+## System caption glyphs
+
+Repeat for both products on Windows 11 and Windows 10, using their installed
+system fonts. The OS supplies Segoe Fluent Icons when present, with Segoe MDL2
+Assets as the Windows 10 fallback; no symbol font is redistributed. The caption
+uses Microsoft's ChromeMinimize, ChromeMaximize, ChromeRestore and ChromeClose
+codepoints at 10 logical pixels, inside the existing 46 by 40 logical-pixel
+buttons. Physical sizing follows the window DPI (46/69 pixel button widths at
+100%/150%), while the existing Win32 frame metrics continue to size resize edges.
+
+1. Compare restored and maximized windows at 100% and 150%. The restore glyph
+   has the system outline and cutout, rather than two overlapping rectangles.
+   All glyphs are centered, with consistent weight; no missing-glyph boxes.
+2. In light and dark themes, check active, inactive, hover and held-down states.
+   Inactive glyphs dim; close has white ink on a red hover plate and a darker
+   pressed plate. Minimize/maximize dim their ink while held down. Press each
+   button, drag away and release: the command is cancelled and the highlight
+   clears. A subsequent click runs the command exactly once.
+3. Repeat checks 5 and 6 above, including the native Windows 11 Snap flyout.
+   Keep the app-drawn menu, project gradient and toolbar arrangement unchanged.
+   Record screenshots for each state locally and keep them out of commits.
+
+The glyph mapping follows [Microsoft's caption control guidance](https://learn.microsoft.com/windows/apps/design/basics/titlebar-design)
+and [system symbol font guidance](https://learn.microsoft.com/windows/apps/design/iconography/segoe-fluent-icons-font).
+Font selection and maximize/restore mapping have unit coverage; actual font
+rasterization, held-button tracking and mixed-DPI appearance require this live
+Windows acceptance. Passing headless tests is not visual acceptance.

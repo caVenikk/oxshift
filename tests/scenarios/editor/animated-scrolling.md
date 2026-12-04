@@ -9,8 +9,9 @@ Native pixel streams retain their own acceleration and coasting.
 
 Use both desktop products. On Windows check 100% and 150% display scaling,
 with a physical wheel mouse and a Windows Precision Touchpad separately.
-On macOS use the native trackpad. Do not infer hardware parity from injected
-headless events.
+On macOS test an ordinary discrete wheel mouse and the native trackpad
+separately. Also check a precise mouse (Magic Mouse) if available: it keeps
+its native pixel stream. Do not infer hardware parity from injected events.
 
 1. Open a file longer than the editor, a long project/database tree, enough
    tabs to overflow, terminal history, Run output, a long settings page,
@@ -31,16 +32,20 @@ headless events.
 6. In a terminal alternate-screen program and with mouse reporting enabled,
    deliberate wheel input reaches the program once, without replay by the
    history animator. Native touchpad samples retain the existing terminal
-   reporting semantics. Normal terminal history and Run output continue to scroll.
+   reporting semantics. In ordinary history move less than one row: text,
+   selection, cursor and scrollbar move continuously with no empty bottom strip.
+   Finish a whole-row wheel target: text lands exactly on a row. Select the
+   partly visible bottom row, drag the scrollbar, then type to return to live
+   output: hit testing stays aligned and no fractional offset remains.
 7. On a device without native Direct Manipulation, verify the existing
    compatibility-wheel route still works. This route provides wheel easing,
    not inferred finger-release velocity.
 
 ## Boundaries
 
-Terminal history remains aligned to whole character rows; wheel motion is
-spread over frames without inventing terminal protocol input. Sub-row terminal
-painting is not implemented. Native Windows acceptance is still required,
+Terminal history paints fractional rows with one extra snapshot row while
+keeping the actual terminal dimensions and protocol unchanged. Hardware
+acceptance on Windows and macOS is still required,
 including gesture direction settings, contact cancellation and compatibility
 wheel suppression by Direct Manipulation. A programmatic pane replacement
 without input must also be checked before declaring complete gesture ownership.

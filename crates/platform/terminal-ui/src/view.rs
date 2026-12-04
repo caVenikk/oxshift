@@ -264,6 +264,7 @@ pub struct SessionView {
     last_motion: Option<Point>,
     /// Pixels the wheel moved short of a whole line.
     wheel_remainder: f32,
+    pub(crate) history_scroll: crate::scroll::HistoryScroll,
     pub(crate) blink_on: bool,
     blink_epoch: u64,
     blink_task: Option<Task<()>>,
@@ -389,6 +390,7 @@ impl SessionView {
             gesture: Gesture::None,
             last_motion: None,
             wheel_remainder: 0.0,
+            history_scroll: Default::default(),
             blink_on: true,
             blink_epoch: 0,
             blink_task: None,
@@ -667,6 +669,7 @@ impl SessionView {
             return;
         };
         if self.size != Some(size) {
+            self.history_scroll.reset();
             if self.size.is_some_and(|s| s.columns != size.columns) {
                 self.blocks.reflowed();
             }
@@ -684,12 +687,21 @@ impl SessionView {
             // A background copy still running is older.
             self.copy_epoch += 1;
             let start = Instant::now();
+            let previous_mouse_mode = self.snapshot.modes.mouse;
             session.snapshot_into(&mut self.snapshot);
+            if self.snapshot.modes.mouse != previous_mouse_mode {
+                self.history_scroll.reset();
+            }
             self.changed = false;
             self.last_copy = Some(start);
             self.shown_times = (self.woke.take(), Some(Instant::now()));
             self.snapshots += 1;
         }
+        self.history_scroll.synchronize(
+            self.snapshot.display_offset,
+            self.snapshot.history_size,
+            self.snapshot.modes.alt_screen,
+        );
         self.unshown = false;
         self.pump(cx);
         self.refresh_links(cx);
@@ -832,6 +844,7 @@ impl SessionView {
     /// wait, and the cursor stays visible for a blink interval. The echo's
     /// copy repaints the view.
     fn after_input(&mut self, cx: &mut Context<Self>) {
+        self.history_scroll.reset();
         self.blink_epoch += 1;
         if !self.blink_on {
             self.blink_on = true;
@@ -910,6 +923,7 @@ impl SessionView {
     }
 
     fn scroll(&mut self, scroll: Scroll, cx: &mut Context<Self>) {
+        self.history_scroll.reset();
         if let Some(s) = &self.session {
             s.scroll(scroll);
             self.show_now(cx);
@@ -1157,29 +1171,36 @@ impl SessionView {
                     if view.snapshot.modes.alt_screen || view.reports_mouse(&modifiers) {
                         return false;
                     }
-                    let Some(session) = view.session.as_ref() else {
-                        return false;
-                    };
-                    if (delta.y < px(0.) && view.snapshot.display_offset == 0)
-                        || (delta.y > px(0.)
-                            && view.snapshot.display_offset >= view.snapshot.history_size)
-                    {
-                        view.wheel_remainder = 0.;
-                        return false;
-                    }
-                    view.wheel_remainder += f32::from(delta.y);
-                    let rows = view.wheel_remainder / f32::from(line_height);
-                    // A final easing fragment must not strand a whole row due to f32 error.
-                    let lines = (rows + rows.signum() * 0.00001).trunc() as i32;
-                    if lines != 0 {
-                        view.wheel_remainder -= lines as f32 * f32::from(line_height);
-                        session.scroll(Scroll::Lines(lines));
-                        view.show_now(cx);
-                    }
-                    true
+                    view.scroll_history_pixels(f32::from(delta.y), line_height, cx)
                 })
             },
         );
+    }
+
+    fn scroll_history_pixels(
+        &mut self,
+        delta: f32,
+        line_height: Pixels,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(session) = &self.session else {
+            return false;
+        };
+        let before = self.history_scroll.position(self.snapshot.display_offset);
+        let lines = self.history_scroll.push(
+            delta,
+            f32::from(line_height),
+            self.snapshot.display_offset,
+            self.snapshot.history_size,
+        );
+        let after = self.history_scroll.position(self.snapshot.display_offset);
+        if lines != 0 {
+            session.scroll(Scroll::Lines(lines));
+            self.show_now(cx);
+        } else if before != after {
+            cx.notify();
+        }
+        before != after
     }
 
     /// The wheel over the view: reported to the program, arrow keys on the
@@ -1189,10 +1210,18 @@ impl SessionView {
             return;
         };
         self.hide_hint(cx);
+        let line_height = geometry.cell.height;
+        if !self.snapshot.modes.alt_screen && !self.reports_mouse(&e.modifiers) {
+            self.scroll_history_pixels(
+                f32::from(e.delta.pixel_delta(line_height).y),
+                line_height,
+                cx,
+            );
+            return;
+        }
         let Some(session) = self.session.as_ref() else {
             return;
         };
-        let line_height = geometry.cell.height;
         self.wheel_remainder += f32::from(e.delta.pixel_delta(line_height).y);
         let lines = (self.wheel_remainder / f32::from(line_height)).trunc() as i32;
         if lines == 0 {
@@ -1218,11 +1247,10 @@ impl SessionView {
             }
             return;
         }
-        session.scroll(Scroll::Lines(lines));
-        self.show_now(cx);
     }
 
     fn drag_scrollbar(&mut self, y: Pixels, cx: &mut Context<Self>) {
+        self.history_scroll.reset();
         let (Gesture::Scrollbar(grab), Some(geometry), Some(session)) =
             (self.gesture, self.geometry.clone(), self.session.as_ref())
         else {
@@ -1334,7 +1362,13 @@ impl SessionView {
             return (RowLayout::plain(s.rows), Vec::new());
         }
         let top = (s.history_size - s.display_offset.min(s.history_size)) as u64;
-        let shown = self.blocks.visible(top, s.rows);
+        let rows = s.rows
+            + if self.history_scroll.translation(cell_height) != 0. {
+                s.overscan_rows
+            } else {
+                0
+            };
+        let shown = self.blocks.visible(top, rows);
         let gaps = shown
             .iter()
             .filter(|b| b.separated)
@@ -1345,7 +1379,7 @@ impl SessionView {
         } else {
             crate::blocks::last_content_row(s)
         };
-        let layout = RowLayout::new(s.rows, gaps, cell_height, last, height);
+        let layout = RowLayout::new(rows, gaps, cell_height, last, height);
         (layout, shown)
     }
 

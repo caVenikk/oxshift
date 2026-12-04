@@ -366,8 +366,13 @@ impl Modes {
 pub struct Snapshot {
     pub columns: usize,
     pub rows: usize,
-    /// `rows * columns` cells, row by row from the top of the viewport.
+    /// `(rows + overscan_rows) * columns` cells, in viewport order.
     pub cells: Vec<Cell>,
+    /// One extra history row below the viewport, without resizing the PTY.
+    pub overscan_rows: usize,
+    /// Cursor and selection including the extra row, for fractional painting only.
+    pub overscan_cursor: Option<Cursor>,
+    pub overscan_selection: Option<Span>,
     /// Combining characters, underline colours and hyperlinks of the cells
     /// that have them.
     pub extras: Vec<CellExtra>,
@@ -437,7 +442,9 @@ pub(crate) fn to_viewport(point: GridPoint, display_offset: usize) -> Option<Poi
 pub(crate) fn to_grid<T>(term: &Term<T>, point: Point) -> GridPoint {
     let rows = term.screen_lines();
     let columns = term.columns();
-    let line = point.line.min(rows.saturating_sub(1)) as i32 - term.grid().display_offset() as i32;
+    let overscan = usize::from(term.grid().display_offset() > 0);
+    let line = point.line.min(rows.saturating_sub(1) + overscan) as i32
+        - term.grid().display_offset() as i32;
     GridPoint::new(
         Line(line),
         Column(point.column.min(columns.saturating_sub(1))),
@@ -451,8 +458,18 @@ pub(crate) fn clip_span<T>(
     end: GridPoint,
     block: bool,
 ) -> Option<Span> {
+    clip_span_rows(term, start, end, block, term.screen_lines())
+}
+
+fn clip_span_rows<T>(
+    term: &Term<T>,
+    start: GridPoint,
+    end: GridPoint,
+    block: bool,
+    rows: usize,
+) -> Option<Span> {
     let offset = term.grid().display_offset() as i32;
-    let rows = term.screen_lines() as i32;
+    let rows = rows as i32;
     let last_column = term.columns().saturating_sub(1);
     let top = Line(-offset);
     let bottom = Line(rows - 1 - offset);
@@ -483,6 +500,26 @@ pub(crate) fn clip_span<T>(
     })
 }
 
+fn push_cell(out: &mut Snapshot, cell: &TermCell, point: Point) {
+    out.cells.push(Cell {
+        c: cell.c,
+        fg: Color::from_term(cell.fg),
+        bg: Color::from_term(cell.bg),
+        flags: CellFlags::from_term(cell.flags),
+    });
+    if cell.extra.is_some() {
+        out.extras.push(CellExtra {
+            point,
+            zerowidth: cell.zerowidth().map(<[char]>::to_vec).unwrap_or_default(),
+            underline_color: cell.underline_color().map(Color::from_term),
+            hyperlink: cell.hyperlink().map(|h| Hyperlink {
+                id: h.id().to_owned(),
+                uri: h.uri().to_owned(),
+            }),
+        });
+    }
+}
+
 /// Copies the visible state of `term` into `out`, reusing its buffers.
 pub(crate) fn fill<T: EventListener>(term: &Term<T>, out: &mut Snapshot) {
     let content = term.renderable_content();
@@ -492,34 +529,28 @@ pub(crate) fn fill<T: EventListener>(term: &Term<T>, out: &mut Snapshot) {
     out.history_size = term.history_size();
     out.modes = Modes::from_term(content.mode);
     out.cells.clear();
-    out.cells.reserve(out.columns * out.rows);
+    out.overscan_rows = usize::from(content.display_offset > 0 && !out.modes.alt_screen);
+    out.cells
+        .reserve(out.columns * (out.rows + out.overscan_rows));
     out.extras.clear();
     let offset = content.display_offset;
     for indexed in content.display_iter {
-        let cell: &TermCell = indexed.cell;
-        out.cells.push(Cell {
-            c: cell.c,
-            fg: Color::from_term(cell.fg),
-            bg: Color::from_term(cell.bg),
-            flags: CellFlags::from_term(cell.flags),
-        });
-        if cell.extra.is_some() {
-            let Some(point) = to_viewport(indexed.point, offset) else {
-                continue;
-            };
-            out.extras.push(CellExtra {
-                point,
-                zerowidth: cell.zerowidth().map(<[char]>::to_vec).unwrap_or_default(),
-                underline_color: cell.underline_color().map(Color::from_term),
-                hyperlink: cell.hyperlink().map(|h| Hyperlink {
-                    id: h.id().to_owned(),
-                    uri: h.uri().to_owned(),
-                }),
-            });
+        if let Some(point) = to_viewport(indexed.point, offset) {
+            push_cell(out, indexed.cell, point);
         }
     }
-    // A screen that was not fully written yet (should not happen): pad.
+    // Preserve the actual screen dimensions; only painting may read this row.
     out.cells.resize(out.columns * out.rows, Cell::default());
+    if out.overscan_rows != 0 {
+        let line = Line(out.rows as i32 - offset as i32);
+        for column in 0..out.columns {
+            push_cell(
+                out,
+                &term.grid()[line][Column(column)],
+                Point::new(out.rows, column),
+            );
+        }
+    }
 
     let blinking = term.cursor_style().blinking;
     let cursor_shape = match content.cursor.shape {
@@ -539,6 +570,22 @@ pub(crate) fn fill<T: EventListener>(term: &Term<T>, out: &mut Snapshot) {
     out.selection = content
         .selection
         .and_then(|range| clip_span(term, range.start, range.end, range.is_block));
+    out.overscan_cursor = to_viewport(content.cursor.point, offset)
+        .filter(|p| p.line < out.rows + out.overscan_rows)
+        .map(|point| Cursor {
+            point,
+            shape: cursor_shape,
+            blinking,
+        });
+    out.overscan_selection = content.selection.and_then(|range| {
+        clip_span_rows(
+            term,
+            range.start,
+            range.end,
+            range.is_block,
+            out.rows + out.overscan_rows,
+        )
+    });
 
     out.color_overrides.clear();
     for index in 0..alacritty_terminal::term::color::COUNT {
@@ -643,6 +690,48 @@ mod tests {
         assert!(!snap.modes.show_cursor);
         assert_eq!(snap.cursor.map(|c| c.shape), Some(CursorShape::Hidden));
         assert_eq!(snap.line_text(0), "");
+    }
+
+    #[test]
+    fn history_overscan_keeps_screen_size_and_bottom_row_hit_testing() {
+        use alacritty_terminal::event::VoidListener;
+        use alacritty_terminal::term::Config;
+        let size = crate::TerminalSize::new(4, 3);
+        let mut term = Term::new(Config::default(), &size, VoidListener);
+        let mut parser = ansi::Processor::new();
+        parser.advance(&mut term, b"a\r\nb\r\nc\r\nd");
+        term.scroll_display(alacritty_terminal::grid::Scroll::Delta(1));
+        let mut snap = Snapshot::default();
+        fill(&term, &mut snap);
+        assert_eq!(
+            (snap.rows, snap.overscan_rows, snap.cells.len()),
+            (3, 1, 16)
+        );
+        assert_eq!(snap.cell(Point::new(3, 0)).c, 'd');
+        assert!(snap.cursor.is_none());
+        assert_eq!(snap.overscan_cursor.unwrap().point, Point::new(3, 1));
+        assert_eq!(
+            to_grid(&term, Point::new(3, 0)),
+            GridPoint::new(Line(2), Column(0))
+        );
+        let span = clip_span_rows(
+            &term,
+            GridPoint::new(Line(2), Column(0)),
+            GridPoint::new(Line(2), Column(1)),
+            false,
+            4,
+        )
+        .unwrap();
+        assert_eq!(span.start, Point::new(3, 0));
+        term.scroll_display(alacritty_terminal::grid::Scroll::Bottom);
+        fill(&term, &mut snap);
+        assert_eq!(
+            (snap.rows, snap.overscan_rows, snap.cells.len()),
+            (3, 0, 12)
+        );
+        parser.advance(&mut term, b"\x1b[?1049h");
+        fill(&term, &mut snap);
+        assert_eq!(snap.overscan_rows, 0);
     }
 
     #[test]

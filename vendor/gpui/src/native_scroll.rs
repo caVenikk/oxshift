@@ -1,4 +1,4 @@
-use crate::TouchPhase;
+use crate::{Modifiers, Pixels, Point, ScrollDelta, ScrollWheelEvent, TouchPhase, px};
 
 /// The native gesture state reported by a platform scrolling API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,5 +105,45 @@ impl NativeScrollTracker {
         let finished = (self.saw_motion && status == NativeScrollStatus::Idle)
             || status == NativeScrollStatus::Stopped;
         (delta, finished)
+    }
+}
+
+impl ScrollWheelEvent {
+    /// Converts AppKit scrolling deltas without inferring the physical device.
+    /// `phase` and `momentum_phase` are NSEventPhase bit masks. Precise mice and
+    /// trackpads retain pixel deltas; coarse wheel deltas retain line units.
+    /// Finger release is independent of native momentum and starts no fling.
+    pub fn from_appkit_scroll(
+        position: Point<Pixels>,
+        delta: Point<f32>,
+        precise: bool,
+        phase: u64,
+        momentum_phase: u64,
+        modifiers: Modifiers,
+    ) -> Self {
+        // NSEventPhase values are defined by AppKit; keep their interpretation
+        // platform independent so the production adapter is checked in all CI.
+        const BEGAN: u64 = 1 << 0;
+        const ENDED: u64 = 1 << 3;
+        const CANCELLED: u64 = 1 << 4;
+        const MAY_BEGIN: u64 = 1 << 5;
+        let touch_phase = if phase & (ENDED | CANCELLED) != 0 {
+            TouchPhase::Ended
+        } else if phase & (BEGAN | MAY_BEGIN) != 0 {
+            TouchPhase::Started
+        } else {
+            TouchPhase::Moved
+        };
+        Self {
+            position,
+            delta: if precise {
+                ScrollDelta::Pixels(delta.map(px))
+            } else {
+                ScrollDelta::Lines(delta)
+            },
+            touch_phase,
+            is_momentum: momentum_phase != 0,
+            modifiers,
+        }
     }
 }

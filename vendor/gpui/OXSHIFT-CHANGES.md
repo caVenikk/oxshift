@@ -22,3 +22,9 @@ existing editor, terminal, database and workbench integration test programs.
   The Windows binding enables DirectManipulation and Pointer API features.
 
 Mixed space/tab indentation in the upstream Metal shader is normalized.
+
+- `native_scroll.rs`: platform-neutral native motion tracking and AppKit event
+  mapping, exercised by application UI regressions. Windows release flushes the
+  final transform before deciding a short contact had no movement.
+- Native gestures retain the accepted viewport through direct and momentum
+  phases; a tap or new gesture interrupts the previous ownership.

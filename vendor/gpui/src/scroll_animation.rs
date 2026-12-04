@@ -80,6 +80,7 @@ pub(crate) struct ScrollAnimations {
     accepted_input: bool,
     native_input: bool,
     native_momentum: bool,
+    native_gesture_active: bool,
     native_interrupted: bool,
     native_owner: Option<ScrollAnimationKey>,
 }
@@ -137,7 +138,8 @@ impl Window {
     pub fn accept_scroll_target(&mut self, key: ScrollAnimationKey) -> bool {
         let state = &mut self.scroll_animations;
         if state.native_input {
-            if state.native_momentum {
+            if state.native_momentum || state.native_gesture_active && state.native_owner.is_some()
+            {
                 return !state.native_interrupted && state.native_owner == Some(key);
             }
             state.native_owner = Some(key);
@@ -173,6 +175,10 @@ impl Window {
     }
 
     pub(crate) fn finish_scroll_input(&mut self, input: &PlatformInput) {
+        if matches!(input, PlatformInput::ScrollWheel(event) if !event.is_momentum && matches!(event.touch_phase, crate::TouchPhase::Ended))
+        {
+            self.scroll_animations.native_gesture_active = false;
+        }
         if matches!(input, PlatformInput::ScrollWheel(_)) && !self.scroll_animations.accepted_input
         {
             self.cancel_scroll_animations();
@@ -187,8 +193,17 @@ impl Window {
             state.native_momentum = event.is_momentum;
             if !state.native_input {
                 state.native_owner = None;
+                state.native_gesture_active = false;
+            } else if !event.is_momentum && matches!(event.touch_phase, crate::TouchPhase::Started)
+            {
+                state.native_owner = None;
+                state.native_gesture_active = true;
+                state.native_interrupted = false;
             }
-            if !event.is_momentum && !matches!(event.touch_phase, crate::TouchPhase::Ended) {
+            if !state.native_gesture_active
+                && !event.is_momentum
+                && !matches!(event.touch_phase, crate::TouchPhase::Ended)
+            {
                 state.native_interrupted = false;
             }
         }

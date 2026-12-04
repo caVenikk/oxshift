@@ -280,6 +280,12 @@ impl WindowsWindowInner {
 
     pub(super) fn handle_touchpad_pointer_up(&self, wparam: WPARAM) -> Option<isize> {
         let pointer_id = (wparam.0 & 0xffff) as u32;
+        if self.touchpad.borrow().as_ref()?.contact != Some(pointer_id) {
+            return None;
+        }
+        // A whole short gesture can occur before the first timer tick. Flush
+        // both its transform and status callbacks before deciding it did not move.
+        self.update_touchpad();
         let mut touchpad = self.touchpad.borrow_mut();
         let touchpad = touchpad.as_mut()?;
         if touchpad.contact == Some(pointer_id) && !touchpad.motion.has_motion() {

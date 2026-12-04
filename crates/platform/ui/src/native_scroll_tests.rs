@@ -91,3 +91,16 @@ fn native_status_observation_preserves_coast_without_an_intermediate_frame() {
     let (delta, _) = motion.sample([0.5, 0.0], Status::Direct);
     assert!(!delta.unwrap().is_momentum);
 }
+
+#[test]
+fn final_pointer_release_flush_keeps_gesture_completed_between_timer_ticks() {
+    let mut motion = NativeScrollTracker::default();
+    assert!(!motion.has_motion(), "no timer sample has run yet");
+    // Native status callbacks and the final transform are drained on release
+    // before applying the no-motion cleanup decision.
+    motion.observe_status(Status::Direct);
+    let (delta, finished) = motion.sample([0.25, -1.5], Status::Idle);
+    assert_eq!(delta.unwrap().delta, [0.25, -1.5]);
+    assert!(motion.has_motion());
+    assert!(finished);
+}

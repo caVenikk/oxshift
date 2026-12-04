@@ -1,2 +1,2 @@
 feature,area,priority,original,clone,notes
-Animated wheel and touchpad scrolling,editor,must,yes,partial,"Shared frame-driven wheel easing for overflow containers and custom views; native pixel momentum is preserved; Windows Precision Touchpad uses native Direct Manipulation with compatibility-wheel fallback; terminal history remains row-quantized; hardware acceptance pending"
+Animated wheel and touchpad scrolling,editor,must,yes,partial,"Shared frame-driven wheel easing for overflow containers and custom views; native pixel momentum is preserved; Windows Precision Touchpad uses native Direct Manipulation with compatibility-wheel fallback; terminal history paints sub-row offsets with matching selection and cursor; hardware acceptance pending"

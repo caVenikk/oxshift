@@ -250,6 +250,13 @@ fn native_coast_stops_on_input_and_cannot_move_a_replacement_viewport(cx: &mut T
         cx.notify();
     });
     frame(cx, 0);
+    // A direct gesture already in progress cannot migrate either.
+    wheel(
+        cx,
+        ScrollDelta::Pixels(point(px(0.), px(-5.))),
+        TouchPhase::Moved,
+    );
+    assert_eq!(replacement.offset().y, px(0.));
     cx.simulate_event(coast);
     assert_eq!(replacement.offset().y, px(0.));
     wheel(

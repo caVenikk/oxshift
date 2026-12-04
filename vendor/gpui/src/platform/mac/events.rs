@@ -1,7 +1,7 @@
 use crate::{
     Capslock, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton,
     MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels,
-    PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase,
+    PlatformInput, ScrollWheelEvent,
     platform::mac::{
         LMGetKbdType, NSStringExt, TISCopyCurrentKeyboardLayoutInputSource,
         TISGetInputSourceProperty, UCKeyTranslate, kTISPropertyUnicodeKeyLayoutData,
@@ -214,35 +214,20 @@ impl PlatformInput {
                     }
                 }
                 NSEventType::NSScrollWheel => window_height.map(|window_height| {
-                    let phase = match native_event.phase() {
-                        NSEventPhase::NSEventPhaseMayBegin | NSEventPhase::NSEventPhaseBegan => {
-                            TouchPhase::Started
-                        }
-                        NSEventPhase::NSEventPhaseEnded => TouchPhase::Ended,
-                        _ => TouchPhase::Moved,
-                    };
-
-                    let raw_data = point(
-                        native_event.scrollingDeltaX() as f32,
-                        native_event.scrollingDeltaY() as f32,
-                    );
-
-                    let delta = if native_event.hasPreciseScrollingDeltas() == YES {
-                        ScrollDelta::Pixels(raw_data.map(px))
-                    } else {
-                        ScrollDelta::Lines(raw_data)
-                    };
-
-                    Self::ScrollWheel(ScrollWheelEvent {
-                        is_momentum: native_event.momentumPhase() != NSEventPhase::NSEventPhaseNone,
-                        position: point(
+                    Self::ScrollWheel(ScrollWheelEvent::from_appkit_scroll(
+                        point(
                             px(native_event.locationInWindow().x as f32),
                             window_height - px(native_event.locationInWindow().y as f32),
                         ),
-                        delta,
-                        touch_phase: phase,
-                        modifiers: read_modifiers(native_event),
-                    })
+                        point(
+                            native_event.scrollingDeltaX() as f32,
+                            native_event.scrollingDeltaY() as f32,
+                        ),
+                        native_event.hasPreciseScrollingDeltas() == YES,
+                        native_event.phase().bits(),
+                        native_event.momentumPhase().bits(),
+                        read_modifiers(native_event),
+                    ))
                 }),
                 NSEventType::NSLeftMouseDragged
                 | NSEventType::NSRightMouseDragged

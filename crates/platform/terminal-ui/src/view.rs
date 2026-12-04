@@ -1241,11 +1241,8 @@ impl SessionView {
             }
             return;
         }
-        if modes.alt_screen {
-            if self.options.alternate_scroll && !e.modifiers.shift {
-                session.send_alternate_scroll(lines);
-            }
-            return;
+        if modes.alt_screen && self.options.alternate_scroll && !e.modifiers.shift {
+            session.send_alternate_scroll(lines);
         }
     }
 

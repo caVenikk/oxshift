@@ -469,8 +469,12 @@ impl SessionView {
     /// Opens the link at a cell of the screen (a click, or the
     /// `terminal.open-link` command); a path is checked first.
     pub fn open_link_at(&mut self, cell: Point, cx: &mut Context<Self>) {
+        let rows = self
+            .geometry
+            .as_ref()
+            .map_or(self.snapshot.rows, |g| g.rows);
         let cell = Point::new(
-            cell.line.min(self.snapshot.rows.saturating_sub(1)),
+            cell.line.min(rows.saturating_sub(1)),
             cell.column.min(self.snapshot.columns.saturating_sub(1)),
         );
         self.links.open_when_resolved = None;

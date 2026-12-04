@@ -542,12 +542,13 @@ pub(crate) fn fill<T: EventListener>(term: &Term<T>, out: &mut Snapshot) {
     // Preserve the actual screen dimensions; only painting may read this row.
     out.cells.resize(out.columns * out.rows, Cell::default());
     if out.overscan_rows != 0 {
-        let line = Line(out.rows as i32 - offset as i32);
+        let row = out.rows;
+        let line = Line(row as i32 - offset as i32);
         for column in 0..out.columns {
             push_cell(
                 out,
                 &term.grid()[line][Column(column)],
-                Point::new(out.rows, column),
+                Point::new(row, column),
             );
         }
     }

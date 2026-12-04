@@ -1128,6 +1128,9 @@ impl SessionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !window.accept_scroll_target(gpui::ScrollAnimationKey::Entity(cx.entity_id())) {
+            return;
+        }
         if self.snapshot.modes.alt_screen
             || self.reports_mouse(&event.modifiers)
             || matches!(event.delta, gpui::ScrollDelta::Pixels(_))

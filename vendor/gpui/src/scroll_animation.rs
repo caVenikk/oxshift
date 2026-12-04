@@ -78,6 +78,10 @@ pub(crate) struct ScrollAnimations {
     origin: Option<Instant>,
     active: Option<(ScrollAnimationKey, Animation)>,
     accepted_input: bool,
+    native_input: bool,
+    native_momentum: bool,
+    native_interrupted: bool,
+    native_owner: Option<ScrollAnimationKey>,
 }
 
 impl Window {
@@ -92,6 +96,9 @@ impl Window {
         cx: &mut App,
         mut update: impl FnMut(Point<Pixels>, &mut Window, &mut App) -> bool + 'static,
     ) {
+        if !self.accept_scroll_target(key) {
+            return;
+        }
         self.scroll_animations.accepted_input = true;
         if matches!(source, ScrollDelta::Pixels(_)) {
             self.scroll_animations.active = None;
@@ -125,6 +132,23 @@ impl Window {
         self.refresh();
     }
 
+    /// Claims native gesture ownership without changing its original delta.
+    /// A coast cannot migrate to a new viewport after its original target closes.
+    pub fn accept_scroll_target(&mut self, key: ScrollAnimationKey) -> bool {
+        let state = &mut self.scroll_animations;
+        if state.native_input {
+            if state.native_momentum {
+                return !state.native_interrupted && state.native_owner == Some(key);
+            }
+            state.native_owner = Some(key);
+        }
+        true
+    }
+
+    pub(crate) fn interrupt_native_scroll(&mut self) {
+        self.scroll_animations.native_interrupted = true;
+    }
+
     pub(crate) fn advance_scroll_animations(&mut self, cx: &mut App) {
         let Some(origin) = self.scroll_animations.origin else {
             return;
@@ -156,8 +180,17 @@ impl Window {
     }
 
     pub(crate) fn cancel_scroll_for_input(&mut self, input: &PlatformInput) {
-        if matches!(input, PlatformInput::ScrollWheel(_)) {
-            self.scroll_animations.accepted_input = false;
+        if let PlatformInput::ScrollWheel(event) = input {
+            let state = &mut self.scroll_animations;
+            state.accepted_input = false;
+            state.native_input = matches!(event.delta, ScrollDelta::Pixels(_));
+            state.native_momentum = event.is_momentum;
+            if !state.native_input {
+                state.native_owner = None;
+            }
+            if !event.is_momentum && !matches!(event.touch_phase, crate::TouchPhase::Ended) {
+                state.native_interrupted = false;
+            }
         }
         let cancel = match input {
             PlatformInput::MouseDown(_)
@@ -169,6 +202,9 @@ impl Window {
         };
         if cancel {
             self.scroll_animations.active = None;
+            if !matches!(input, PlatformInput::ScrollWheel(_)) {
+                self.interrupt_native_scroll();
+            }
         }
     }
 }

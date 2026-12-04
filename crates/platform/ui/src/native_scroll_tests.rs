@@ -22,7 +22,7 @@ fn native_coast_retains_ownership_of_final_idle_delta() {
     assert_eq!(delta.delta, [0.25, -0.25]);
     assert!(
         delta.is_momentum,
-        "the final coast fragment must not become a terminal command"
+        "the final coast fragment must retain native ownership"
     );
     assert!(finished);
 }

@@ -207,3 +207,55 @@ fn nested_scroll_stays_with_child_and_bubbles_only_at_its_edge(cx: &mut TestAppC
     assert_eq!(inner.offset().y, px(-420.));
     assert_eq!(outer.offset().y, px(-60.));
 }
+
+#[gpui::test]
+fn native_coast_stops_on_input_and_cannot_move_a_replacement_viewport(cx: &mut TestAppContext) {
+    cx.update(|cx| crate::init(cx, themes::ThemeKind::Dark));
+    let original = ScrollHandle::new();
+    let replacement = ScrollHandle::new();
+    let (host, cx) = cx.add_window_view(|_, _| Host {
+        scroll: original.clone(),
+        inputs: Rc::new(Cell::new(0)),
+        claim: false,
+    });
+    frame(cx, 0);
+    wheel(
+        cx,
+        ScrollDelta::Pixels(point(px(0.), px(-10.))),
+        TouchPhase::Started,
+    );
+    assert_eq!(original.offset().y, px(-10.));
+    let coast = ScrollWheelEvent {
+        position: point(px(20.), px(20.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-5.))),
+        is_momentum: true,
+        ..Default::default()
+    };
+    cx.simulate_event(coast.clone());
+    assert_eq!(original.offset().y, px(-15.));
+    cx.simulate_event(MouseDownEvent {
+        position: point(px(20.), px(20.)),
+        ..Default::default()
+    });
+    cx.simulate_event(coast.clone());
+    assert_eq!(original.offset().y, px(-15.));
+    wheel(
+        cx,
+        ScrollDelta::Pixels(point(px(0.), px(-10.))),
+        TouchPhase::Started,
+    );
+    assert_eq!(original.offset().y, px(-25.));
+    host.update(cx, |host, cx| {
+        host.scroll = replacement.clone();
+        cx.notify();
+    });
+    frame(cx, 0);
+    cx.simulate_event(coast);
+    assert_eq!(replacement.offset().y, px(0.));
+    wheel(
+        cx,
+        ScrollDelta::Pixels(point(px(0.), px(-10.))),
+        TouchPhase::Started,
+    );
+    assert_eq!(replacement.offset().y, px(-10.));
+}

@@ -638,6 +638,12 @@ impl TableGrid {
                     delta = point(delta.y, px(0.0));
                 }
                 if matches!(e.delta, gpui::ScrollDelta::Pixels(_)) {
+                    if !window
+                        .accept_scroll_target(gpui::ScrollAnimationKey::Entity(cx.entity_id()))
+                    {
+                        cx.stop_propagation();
+                        return;
+                    }
                     let scroll = g
                         .body
                         .clamp(point(g.scroll.x - delta.x, g.scroll.y - delta.y));
@@ -645,7 +651,14 @@ impl TableGrid {
                         g.scroll = scroll;
                         g.hover = None;
                         cx.notify();
+                        cx.stop_propagation();
                     }
+                    return;
+                }
+                if g.body
+                    .clamp(point(g.scroll.x - delta.x, g.scroll.y - delta.y))
+                    == g.scroll
+                {
                     return;
                 }
                 let entity = cx.entity();
@@ -674,6 +687,7 @@ impl TableGrid {
                         })
                     },
                 );
+                cx.stop_propagation();
             }))
             .children(paint.map(|p| {
                 canvas(

@@ -1098,6 +1098,7 @@ impl Window {
                         window.active.set(active);
                         if !active {
                             window.cancel_scroll_animations();
+                            window.interrupt_native_scroll();
                         }
                         window.modifiers = window.platform_window.modifiers();
                         window.capslock = window.platform_window.capslock();
